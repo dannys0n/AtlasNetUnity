@@ -1,0 +1,146 @@
+.atlasnet-deployment {
+    background-color: #252525;
+    color: #dedede;
+    font-size: 11px;
+}
+
+.workflow {
+    flex-grow: 1;
+    flex-basis: 0;
+    min-height: 0;
+}
+
+.banner {
+    align-items: center;
+    justify-content: center;
+    height: 122px;
+    background-color: #20272b;
+    border-bottom-color: #21434b;
+    border-bottom-width: 2px;
+    margin-bottom: 8px;
+}
+
+.banner-title {
+    font-size: 32px;
+    color: #43cfe7;
+    -unity-font-style: bold;
+    margin-bottom: 5px;
+}
+
+.deployment-step {
+    background-color: #313131;
+    padding: 9px 8px;
+    margin: 0 5px 8px;
+    border-top-width: 1px;
+    border-bottom-width: 1px;
+    border-top-color: #3c3c3c;
+    border-bottom-color: #151515;
+}
+
+.deployment-step > .unity-foldout__toggle {
+    -unity-font-style: bold;
+    margin-bottom: 4px;
+}
+
+.deployment-step .unity-base-field__label {
+    color: #dedede;
+    min-width: 157px;
+}
+
+.deployment-step .unity-text-field__input {
+    background-color: #1a1a1a;
+    color: #f1f1f1;
+}
+
+.locked-step {
+    opacity: 0.46;
+}
+
+.deployment-row {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 3px;
+}
+
+.deployment-action {
+    border-width: 1px;
+    border-color: rgba(0, 0, 0, 0.35);
+    border-radius: 3px;
+    padding: 0 10px;
+    height: 27px;
+    min-width: 100px;
+    color: rgb(222, 222, 222);
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+.deployment-action.primary {
+    background-color: rgb(36, 76, 87);
+}
+
+.deployment-action.primary:hover {
+    background-color: rgb(56, 96, 107);
+}
+
+.deployment-action:disabled {
+    opacity: 0.5;
+}
+
+.help-icon {
+    margin-left: 4px;
+    margin-right: 4px;
+    font-size: 15px;
+    color: rgb(192, 192, 192);
+    -unity-text-align: middle-center;
+}
+
+.help-icon:hover {
+    color: rgb(36, 194, 237);
+}
+
+.step-status {
+    color: #9adf9d;
+    margin-left: 9px;
+    white-space: normal;
+}
+
+.command-error {
+    color: #ffafa0;
+}
+
+.join {
+    margin-top: 10px;
+    flex-wrap: nowrap;
+}
+
+#join-qr {
+    margin-right: 10px;
+    flex-shrink: 0;
+}
+
+.command-output {
+    height: 143px;
+    flex-shrink: 0;
+    border-top-width: 1px;
+    border-top-color: #46555d;
+    background-color: #1a1a1a;
+    padding: 0 9px 6px;
+}
+
+.output-title {
+    color: #dedede;
+    -unity-font-style: bold;
+    padding: 4px 0;
+}
+
+.console {
+    flex-grow: 1;
+    min-height: 0;
+}
+
+.console-text {
+    color: #dedede;
+    white-space: normal;
+    margin: 2px 3px;
+}
