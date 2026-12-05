@@ -159,6 +159,83 @@ namespace AtlasNetDemo.Tests
             finally {manager.Stop();Object.DestroyImmediate(manager.gameObject);unload=SceneManager.UnloadSceneAsync(scene);}
             if(unload!=null)yield return unload;
         }
+        [TestCase(0f, 32.45f, 0f, -1f)]
+        [TestCase(50.65f, 32.45f, -1f, -1f)]
+        [TestCase(-50.65f, -32.45f, 1f, 1f)]
+        public void HeadlessBotApproachesBlockedBallFromInsidePitch(float x, float z, float inwardX, float inwardZ)
+        {
+            var driver = AppDomain.CurrentDomain.GetAssemblies().Select(assembly => assembly.GetType("NativeSoccerLoadDriver"))
+                .FirstOrDefault(type => type != null);
+            Assert.IsNotNull(driver);
+            var steer = driver.GetMethod("Steer", BindingFlags.NonPublic | BindingFlags.Static);
+            Assert.IsNotNull(steer);
+            Vector3 ball = new(x, 1, z);
+            Vector3 inward = new Vector3(inwardX, 0, inwardZ).normalized;
+            Vector2 direction = (Vector2)steer.Invoke(null, new object[] { ball + inward * 5f, ball, 52f });
+            Vector2 towardBall = new(-inward.x, -inward.z);
+            Assert.Greater(Vector2.Dot(direction, towardBall), .99f, "The approach stays on the playable side of the ball.");
+        }
+
+        [UnityTest]
+        public IEnumerator StalledBallReturnsToPlayFromWallCornerAndPlayerHead()
+        {
+            const string root = "Assets/Samples/AtlasNet Unity/0.1.0/Soccer/Prefabs/";
+            var prefab = AssetDatabase.LoadAssetAtPath<NetworkObject>(root + "SoccerBall.prefab");
+            var manager = LegacyDemoTestManager.Create("Soccer ball recovery test");
+            Set(manager, "networkPrefabsLists", new[] { AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>(root + "SoccerNetworkPrefabs.asset") });
+            manager.ConfigureConnection("127.0.0.1", 17946);
+            var scene = SceneManager.CreateScene("Soccer ball recovery physics", new CreateSceneParameters(LocalPhysicsMode.Physics3D));
+            void PlaceBox(Vector3 position, Vector3 scale)
+            {
+                var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                box.transform.SetPositionAndRotation(position, Quaternion.identity);
+                box.transform.localScale = scale;
+                SceneManager.MoveGameObjectToScene(box, scene);
+            }
+            PlaceBox(new Vector3(0, -.5f, 0), new Vector3(105, 1, 68));
+            PlaceBox(new Vector3(0, 4, 34), new Vector3(105, 8, 1));
+            PlaceBox(new Vector3(52.2f, 4, 0), new Vector3(1, 8, 68));
+            PlaceBox(new Vector3(5, 1.4f, 0), new Vector3(2, 2.8f, 2));
+
+            AsyncOperation unload = null;
+            try
+            {
+                manager.StartServer();
+                var starts = new[] { new Vector3(0, 1, 32.45f), new Vector3(50.65f, 1, 32.45f), new Vector3(5, 3.85f, 0) };
+                var balls = new NetworkObject[starts.Length];
+                var bodies = new Rigidbody[balls.Length];
+                for (int i = 0; i < balls.Length; ++i)
+                {
+                    balls[i] = manager.Spawn(prefab, starts[i], Quaternion.identity);
+                    bodies[i] = balls[i].GetComponent<Rigidbody>();
+                    SceneManager.MoveGameObjectToScene(balls[i].gameObject, scene);
+                }
+
+                // Seed the same recent-contact timestamp an authoritative player impact sets.
+                Set(balls[2].GetComponent("SoccerBall"), "lastContact", Time.timeAsDouble);
+                float overheadPeak = starts[2].y;
+                for (int step = 0; step < 70; ++step)
+                {
+                    yield return new WaitForFixedUpdate();
+                    scene.GetPhysicsScene().Simulate(Time.fixedDeltaTime);
+                    overheadPeak = Mathf.Max(overheadPeak, bodies[2].position.y);
+                }
+
+                Assert.Less(bodies[0].position.z, starts[0].z - 1, "The ball escapes a side wall.");
+                Assert.Less(bodies[1].position.x, starts[1].x - 1, "The ball escapes the corner along the end wall.");
+                Assert.Less(bodies[1].position.z, starts[1].z - 1, "The ball also escapes along the side wall.");
+                Assert.Greater(overheadPeak, starts[2].y + 1, "The ball lifts off the crowded-player-height platform.");
+                Assert.Less(bodies[2].position.x, starts[2].x - 1, "The ball moves away from the crowded-player-height platform.");
+            }
+            finally
+            {
+                manager.Stop();
+                Object.DestroyImmediate(manager.gameObject);
+                unload = SceneManager.UnloadSceneAsync(scene);
+            }
+            if (unload != null) yield return unload;
+        }
+
         [UnityTest]
         public IEnumerator HandoffRestoresHistoricalScoresWithoutReplayingCelebration()
         {
@@ -302,7 +379,7 @@ namespace AtlasNetDemo.Tests
                     var inputType = motor.GetType().GetNestedType("Input");
                     object input = Activator.CreateInstance(inputType);
                     inputType.GetField("Move").SetValue(input, Vector2.right);
-                    motor.GetType().GetMethod("Simulate", BindingFlags.Instance | BindingFlags.NonPublic)
+                    motor.GetType().GetMethod("SimulateTick", BindingFlags.Instance | BindingFlags.NonPublic)
                         .Invoke(motor, new[] { input, (object)(1f / 16f) });
                     Assert.That(local.transform.position.x - contactStart.x, Is.LessThan(.85f),
                         "The horizontal move must contact the ball.");

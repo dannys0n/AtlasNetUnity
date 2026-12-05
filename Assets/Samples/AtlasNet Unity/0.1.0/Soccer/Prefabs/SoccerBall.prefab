@@ -224,7 +224,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::AtlasNet.Samples.Soccer.SoccerBall
   contactSpeed: 36
   maxSpeed: 56
-  upwardSpeed: 4
+  upwardSpeed: 5.5
   maxUpwardSpeed: 12
 --- !u!114 &5512138180863316996
 MonoBehaviour:

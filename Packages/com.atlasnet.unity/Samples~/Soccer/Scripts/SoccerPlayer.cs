@@ -166,15 +166,16 @@ namespace AtlasNet.Samples.Soccer
 
         internal void TryKickBall(SoccerBall ball, Vector3 position, Vector2 move)
         {
-            if (move.sqrMagnitude < .01f || !ball.IsSpawned || ball.NetworkManager != NetworkManager) return;
+            if (!ball.IsSpawned || ball.NetworkManager != NetworkManager) return;
             Vector3 toward = ball.transform.position - position;
+            bool overhead = toward.y > ball.ContactRadius + .65f;
             toward.y = 0;
-            if (Vector3.Dot(new Vector3(move.x, 0, move.y), toward.normalized) <= .05f) return;
+            if (!overhead && Vector3.Dot(new Vector3(move.x, 0, move.y), toward.normalized) <= .05f) return;
             ulong id=ball.NetworkObject.EntityId.Value;
             if (!kickedBalls.TryGetValue(id,out float nextLift))
             {
                 kickedBalls[id]=Time.unscaledTime+.4f;
-                Kick(ball, position, false);
+                Kick(ball, position, overhead);
             }
             else if(Time.unscaledTime>=nextLift)
             {

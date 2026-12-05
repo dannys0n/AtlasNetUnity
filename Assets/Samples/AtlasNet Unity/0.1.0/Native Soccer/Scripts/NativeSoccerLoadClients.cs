@@ -158,8 +158,11 @@ internal sealed class NativeSoccerLoadClients : IDisposable
         private bool readySent;
         private ulong nextSequence;
         private readonly double moveInterval;
-        private double nextMove, nextContact;
+        private double nextMove, nextContact, movementHeartbeat;
         private double lastOwnTransform = double.NegativeInfinity;
+        private double lastOwnState = double.NegativeInfinity;
+        private Vector2 lastMovement;
+        private uint ownEpoch, ownInstance, ballEpoch, ballInstance;
 
         public Bot(NativeClient.Handle handle, double now, float speed, bool scaleMode, int ordinal, double moveInterval)
         {
@@ -180,16 +183,17 @@ internal sealed class NativeSoccerLoadClients : IDisposable
         public bool Update(byte[] buffer, Stopwatch time, bool patrol)
         {
             double now = time.Elapsed.TotalSeconds;
-            // A busy receive queue must not block this client's next input.
-            if (IsActive(patrol) && !SendDueInput(now, patrol)) return false;
-            for (int i = 0; i < 96; i++)
+            // Consume the current receive batch before deciding where to move.
+            // Do not turn a receive backlog into a replay of old steering inputs.
+            for (int i = 0; i < 192; i++)
             {
                 var result = NativeClient.anu_receive(handle, buffer, (uint)buffer.Length, out uint size);
                 if (result == NativeClient.Result.Empty) break;
                 if (result != NativeClient.Result.Ok) return false;
                 ReadSignal(buffer, size, now);
-                if (time.Elapsed.TotalSeconds - now >= .00025) break;
+                if (time.Elapsed.TotalSeconds - now >= .002) break;
             }
+            if (IsActive(patrol) && !SendDueInput(time.Elapsed.TotalSeconds, patrol)) return false;
             if (!readySent && ownEntity != 0)
             {
                 using var ready = new NetWriter();
@@ -197,7 +201,7 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                     return false;
                 readySent = true;
             }
-            return (ownEntity != 0 && hasPosition) || now < joinDeadline;
+            return ownEntity != 0 && hasPosition ? now - lastOwnState < 6 : now < joinDeadline;
         }
 
         private bool SendDueInput(double now, bool patrol)
@@ -217,10 +221,15 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                     ? PatrolDirection(now)
                     : NativeSoccerLoadDriver.Steer(position, ballPosition, team == 0 ? 52 : -52);
                 Vector2 movement = direction * speed;
-                using var writer = new NetWriter();
-                writer.Write(movement.x);
-                writer.Write(movement.y);
-                if (!Send(NativeShardBackend.LoadMoveMethod, writer, NetworkDelivery.UnreliableSequenced)) return false;
+                if (now >= movementHeartbeat || (movement - lastMovement).sqrMagnitude >= .000625f)
+                {
+                    using var writer = new NetWriter();
+                    writer.Write(movement.x);
+                    writer.Write(movement.y);
+                    if (!Send(NativeShardBackend.LoadMoveMethod, writer, NetworkDelivery.UnreliableSequenced)) return false;
+                    lastMovement = movement;
+                    movementHeartbeat = now + .08;
+                }
             }
             if (!patrol && now >= nextContact && (position - ballPosition).sqrMagnitude < 25)
             {
@@ -259,6 +268,13 @@ internal sealed class NativeSoccerLoadClients : IDisposable
             const int entityHeader = content + 20;
             if (size < content || BitConverter.ToUInt16(buffer, 11) != 7) return;
             uint signal = BitConverter.ToUInt32(buffer, signalHeader);
+            if (signal == 0x415507 && size >= content + sizeof(ulong))
+            {
+                ulong removed = BitConverter.ToUInt64(buffer, content);
+                if (removed == ownEntity) { ownEntity = 0; hasPosition = false; }
+                if (removed == ball) { ball = 0; ballEpoch = ballInstance = 0; }
+                return;
+            }
             if (signal == NativeShardBackend.SessionSignal && size >= content + 18)
             {
                 ownEntity = BitConverter.ToUInt64(buffer, content + 9);
@@ -283,28 +299,44 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                 if (offset + 20 > size) return;
                 ulong entity = BitConverter.ToUInt64(buffer, content);
                 ulong owner = BitConverter.ToUInt64(buffer, offset);
-                if (owner == 0)
+                uint epoch = BitConverter.ToUInt32(buffer, content + 16);
+                if (owner == 0 && (ball != entity || epoch >= ballEpoch))
                 {
-                    ball = entity;
-                    ballPosition = ReadPosition(buffer, offset + 8);
+                    if (ball != entity || epoch != ballEpoch)
+                    {
+                        ball = entity;
+                        ballEpoch = epoch;
+                        ballInstance = 0;
+                    }
+                    if (ballInstance == 0) ballPosition = ReadPosition(buffer, offset + 8);
                 }
-                else if (entity == ownEntity && now - lastOwnTransform > .25)
+                else if (entity == ownEntity && epoch >= ownEpoch)
                 {
-                    position = ReadPosition(buffer, offset + 8);
+                    if (epoch != ownEpoch)
+                    {
+                        ownEpoch = epoch;
+                        ownInstance = 0;
+                        lastOwnTransform = double.NegativeInfinity;
+                    }
+                    if (now - lastOwnTransform > .25) position = ReadPosition(buffer, offset + 8);
                     hasPosition = true;
+                    lastOwnState = now;
                 }
             }
             if (signal == NativeShardBackend.TransformSignal && size >= entityHeader + 14 &&
                 (buffer[entityHeader + 1] & 1) != 0)
             {
                 ulong entity = BitConverter.ToUInt64(buffer, content);
-                if (entity == ownEntity)
+                uint epoch = BitConverter.ToUInt32(buffer, content + 16);
+                uint instance = BitConverter.ToUInt32(buffer, signalHeader + 4);
+                if (entity == ownEntity && AcceptState(epoch, instance, ref ownEpoch, ref ownInstance))
                 {
                     position = ReadPosition(buffer, entityHeader + 2);
-                    lastOwnTransform = now;
+                    lastOwnTransform = lastOwnState = now;
                     hasPosition = true;
                 }
-                else if (entity == ball) ballPosition = ReadPosition(buffer, entityHeader + 2);
+                else if (entity == ball && AcceptState(epoch, instance, ref ballEpoch, ref ballInstance))
+                    ballPosition = ReadPosition(buffer, entityHeader + 2);
             }
         }
 
@@ -312,7 +344,21 @@ internal sealed class NativeSoccerLoadClients : IDisposable
             new(BitConverter.ToSingle(buffer, offset), BitConverter.ToSingle(buffer, offset + 4),
                 BitConverter.ToSingle(buffer, offset + 8));
 
-        public void Dispose() => handle.Dispose();
+        private static bool AcceptState(uint epoch, uint instance, ref uint previousEpoch, ref uint previousInstance)
+        {
+            if (epoch < previousEpoch ||
+                (epoch == previousEpoch && previousInstance != 0 && unchecked((int)(instance - previousInstance)) <= 0))
+                return false;
+            previousEpoch = epoch;
+            previousInstance = instance;
+            return true;
+        }
+
+        public void Dispose()
+        {
+            NativeClient.anu_disconnect(handle);
+            handle.Dispose();
+        }
     }
 }
 
@@ -379,6 +425,17 @@ internal sealed class NativeSoccerLoadDriver
     {
         Vector3 offset = playerPosition - ballPosition;
         Vector2 relative = new(offset.x, offset.z);
+        Vector3 escape = SoccerBall.BoundaryEscape(ballPosition, 3.4f);
+        if (escape != Vector3.zero)
+        {
+            // The normal position behind the ball may be outside the pitch.
+            // Approach it from the open side so the authority can kick it inward.
+            Vector2 approach = new Vector2(escape.x, escape.z) * 2.4f;
+            Vector2 toApproach = approach - relative;
+            return (toApproach.sqrMagnitude <= 2.25f || relative.sqrMagnitude <= 10f
+                ? -relative : toApproach).normalized;
+        }
+
         Vector2 targetGoal = new(attackingGoalX - ballPosition.x, -ballPosition.z);
         Vector2 goalDirection = targetGoal.normalized;
         Vector2 behindBall = -goalDirection * 3.2f;
