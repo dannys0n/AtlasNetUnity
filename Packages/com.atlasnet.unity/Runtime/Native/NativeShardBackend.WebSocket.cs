@@ -1,6 +1,7 @@
 #if UNITY_WEBGL && !UNITY_EDITOR
 using System;
 using System.Buffers.Binary;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using UnityEngine;
@@ -17,6 +18,14 @@ public partial class NativeShardBackend
         private bool completedHandshake;
         private double handshakeDeadline;
         private byte[] admission;
+        private double lastPoll;
+        private bool catchingUp;
+        private long catchupOrder;
+        private readonly Dictionary<(ulong Entity, uint Epoch, uint Signal, byte Behaviour, uint Stream),
+            (long Order, uint Sequence, byte[] Packet)> latest = new();
+        public readonly Queue<byte[]> Catchup = new();
+
+        [DllImport("__Internal")] private static extern int AtlasNetWebSocketHidden();
 
         [DllImport("__Internal")] private static extern int AtlasNetWebSocketOpen(string url);
         [DllImport("__Internal")] private static extern void AtlasNetWebSocketClose();
@@ -60,11 +69,19 @@ public partial class NativeShardBackend
                 requestedHandshake = true;
             }
 
-            for (int i = 0; i < 128 && TryReadPacket(out byte[] packet); i++)
+            double now = Time.realtimeSinceStartupAsDouble;
+            bool hidden = AtlasNetWebSocketHidden() != 0;
+            if (completedHandshake && (hidden || (lastPoll > 0 && now - lastPoll > .5)))
+                catchingUp = true;
+            lastPoll = now;
+
+            int limit = catchingUp ? 2048 : 128;
+            int read = 0;
+            for (; read < limit && TryReadPacket(out byte[] packet); read++)
             {
                 if (completedHandshake)
                 {
-                    Incoming.Enqueue(packet);
+                    if (!catchingUp || !KeepLatestState(packet)) Incoming.Enqueue(packet);
                     continue;
                 }
 
@@ -79,8 +96,60 @@ public partial class NativeShardBackend
                 completedHandshake = true;
             }
 
+            if (catchingUp && !hidden && read < limit && nextPacket == null && received == 0)
+            {
+                // The room may have changed while hidden. Process ordered lifetime
+                // events first, then apply each surviving stream's newest sample.
+                var samples = new List<(long Order, uint Sequence, byte[] Packet)>(latest.Values);
+                samples.Sort((a, b) => a.Order.CompareTo(b.Order));
+                foreach (var sample in samples) Catchup.Enqueue(sample.Packet);
+                latest.Clear();
+                catchingUp = false;
+            }
             while (completedHandshake && Outgoing.TryPeek(out byte[] outgoing) && SendWebPacket(outgoing))
                 Outgoing.TryDequeue(out _);
+        }
+
+        private bool KeepLatestState(byte[] packet)
+        {
+            const int signalOffset = HeaderSize;
+            const int entityOffset = signalOffset + 12;
+            const int epochOffset = entityOffset + 16;
+            const int behaviourOffset = epochOffset + 4;
+            if (packet.Length <= behaviourOffset ||
+                BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(11)) != 7) return false;
+
+            uint signal = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(signalOffset));
+            uint stream = 0;
+            uint sequence = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(signalOffset + 4));
+            switch (signal)
+            {
+                case TransformSignal:
+                    if (packet.Length <= behaviourOffset + 1) return false;
+                    // Transform deltas can update different combinations of channels.
+                    stream = packet[behaviourOffset + 1];
+                    break;
+                case AnimatorSignal:
+                    // Animator triggers are reliable one-shot events.
+                    if (packet.Length == behaviourOffset + 13 &&
+                        packet[behaviourOffset + 11] == (byte)AnimatorControllerParameterType.Trigger)
+                        return false;
+                    break;
+                case SequencedRpcSignal:
+                    if (packet.Length < behaviourOffset + 10) return false;
+                    stream = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(behaviourOffset + 1));
+                    sequence = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(behaviourOffset + 6));
+                    break;
+                default:
+                    return false;
+            }
+
+            ulong entity = BinaryPrimitives.ReadUInt64LittleEndian(packet.AsSpan(entityOffset));
+            uint epoch = BinaryPrimitives.ReadUInt32LittleEndian(packet.AsSpan(epochOffset));
+            var key = (entity, epoch, signal, packet[behaviourOffset], stream);
+            if (!latest.TryGetValue(key, out var previous) || unchecked((int)(sequence - previous.Sequence)) > 0)
+                latest[key] = (++catchupOrder, sequence, packet);
+            return true;
         }
 
         private bool SendWebPacket(byte[] packet)

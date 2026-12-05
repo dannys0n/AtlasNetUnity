@@ -23,6 +23,21 @@ namespace AtlasNetDemo.Tests
         {var m=LegacyDemoTestManager.Create(name);m.ConfigureConnection("127.0.0.1",port,kind);return m;}
         static IEnumerator Until(Func<bool> condition,string phase)
         {float end=Time.realtimeSinceStartup+10;while(!condition()&&Time.realtimeSinceStartup<end)yield return null;Assert.IsTrue(condition(),phase);}
+        [Test]
+        public void NativePoseBaselineFillsMissingChannelsWithoutRewindingNewerSamples()
+        {
+            var backend = new NativeShardBackend(null, null);
+            var accept = typeof(NativeShardBackend).GetMethod("AcceptPoseChannels", BindingFlags.NonPublic | BindingFlags.Instance);
+            byte Receive(byte behaviour, byte channels, uint tick) =>
+                (byte)accept.Invoke(backend, new object[] { new AtlasNet.EntityId(42), behaviour, channels, tick });
+
+            Assert.That(Receive(0, 1, 12), Is.EqualTo(1), "First live update has position only.");
+            Assert.That(Receive(0, 7, 10), Is.EqualTo(6), "Earlier baseline fills rotation and scale only.");
+            Assert.That(Receive(0, 3, 11), Is.EqualTo(2), "A later rotation remains valid independently of position.");
+            Assert.That(Receive(0, 7, 10), Is.Zero, "An already merged baseline changes nothing.");
+            Assert.That(Receive(1, 7, 10), Is.EqualTo(7), "Another NetworkTransform has an independent stream.");
+        }
+
         [UnityTest] public IEnumerator DisconnectReasonsArriveBeforeCallbacksForUdpAndWebSocket()
         {
             var server=Create("Reason server",17881);var udp=Create("Reason UDP",17881);var web=Create("Reason WebSocket",17881,ClientTransport.WebSocket);

@@ -222,8 +222,11 @@ namespace AtlasNet
 
         /// <summary>Refresh an existing replica from an authoritative backend snapshot.</summary>
         public void ApplyBackendReplicaSnapshot(EntityId id, NetReader snapshot)
+            => ApplyBackendReplicaSnapshot(id, snapshot, null);
+
+        internal void ApplyBackendReplicaSnapshot(EntityId id, NetReader snapshot, Func<NetworkBehaviour, byte> select)
         {
-            if (Replicas.TryGetValue(id, out var obj)) obj.ReadSnapshot(snapshot);
+            if (Replicas.TryGetValue(id, out var obj)) obj.ReadSnapshot(snapshot, select);
         }
 
         /// <summary>Apply a committed authority change after updating backend routing.</summary>
@@ -238,9 +241,13 @@ namespace AtlasNet
 
         /// <summary>Apply a pose relayed by the authoritative backend.</summary>
         public void DispatchBackendTransform(EntityId id, byte behaviour, byte flags, Vector3 position, Quaternion rotation, Vector3 scale = default)
+            => DispatchBackendTransform(id, behaviour, flags, position, rotation, scale, false);
+
+        internal void DispatchBackendTransform(EntityId id, byte behaviour, byte flags, Vector3 position,
+            Quaternion rotation, Vector3 scale, bool snapPose)
         {
             if ((flags & ~7) != 0) throw new ArgumentOutOfRangeException(nameof(flags));
-            GetReplicaBehaviour<NetworkTransform>(id, behaviour)?.AcceptServerState(flags, position, rotation, scale);
+            GetReplicaBehaviour<NetworkTransform>(id, behaviour)?.AcceptServerState(flags, position, rotation, scale, snapPose);
         }
 
         /// <summary>Apply animation data relayed by the authoritative backend.</summary>

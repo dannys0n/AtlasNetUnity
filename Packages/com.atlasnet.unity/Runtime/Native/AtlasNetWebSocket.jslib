@@ -35,6 +35,10 @@ mergeInto(LibraryManager.library, {
         if (connection) connection.socket.close();
     },
 
+    AtlasNetWebSocketHidden: function () {
+        return document.hidden ? 1 : 0;
+    },
+
     AtlasNetWebSocketStatus__deps: ['$AtlasNetWebSocket'],
     AtlasNetWebSocketStatus: function () {
         var connection = AtlasNetWebSocket.connection;

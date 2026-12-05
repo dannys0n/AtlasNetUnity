@@ -61,7 +61,7 @@ namespace AtlasNet
                 var changedLayers = new List<int>();
                 for (int layer = 0; layer < animator.layerCount; layer++)
                 {
-                    int state = animator.GetCurrentAnimatorStateInfo(layer).fullPathHash;
+                    int state = PresentState(layer).fullPathHash;
                     if (state == lastStates[layer]) continue;
                     changedLayers.Add(layer);
                     lastStates[layer] = state;
@@ -125,7 +125,10 @@ namespace AtlasNet
         protected override void ReadExtraSnapshot(NetReader reader)
         {
             EnsureAnimator();
-            Apply(reader);
+            if (NetworkObject.HasCompletedSpawn && IsOwner && writer == AnimatorWriter.Owner) return;
+            bool initialize = !NetworkObject.HasCompletedSpawn;
+            Apply(reader, snapshot: true, initialize: initialize);
+            if (initialize && animator.isActiveAndEnabled) animator.Update(0f);
             CacheCurrent();
         }
 
@@ -157,6 +160,7 @@ namespace AtlasNet
 
         internal void AcceptServerState(byte[] payload)
         {
+            if (IsOwner && writer == AnimatorWriter.Owner) return;
             using (var reader = new NetReader(payload))
             {
                 Apply(reader);
@@ -164,7 +168,7 @@ namespace AtlasNet
             }
         }
 
-        private void Apply(NetReader reader)
+        private void Apply(NetReader reader, bool snapshot = false, bool initialize = false)
         {
             EnsureAnimator();
             int count = reader.ReadUShort();
@@ -181,7 +185,10 @@ namespace AtlasNet
                     case AnimatorControllerParameterType.Bool: animator.SetBool(hash, reader.ReadBool()); break;
                     case AnimatorControllerParameterType.Int: animator.SetInteger(hash, reader.ReadInt()); break;
                     case AnimatorControllerParameterType.Float: animator.SetFloat(hash, reader.ReadFloat()); break;
-                    case AnimatorControllerParameterType.Trigger: animator.SetTrigger(hash); break;
+                    case AnimatorControllerParameterType.Trigger:
+                        if (snapshot) throw new InvalidOperationException("A persistent animation snapshot cannot contain triggers.");
+                        animator.SetTrigger(hash);
+                        break;
                     default: throw new InvalidOperationException($"Unsupported Animator parameter type {type}");
                 }
             }
@@ -192,7 +199,7 @@ namespace AtlasNet
                 int state = reader.ReadInt();
                 float time = reader.ReadFloat();
                 if (layer >= animator.layerCount) throw new InvalidOperationException("Animator layer count differs across prefabs");
-                if (state != 0 && animator.GetCurrentAnimatorStateInfo(layer).fullPathHash != state)
+                if (state != 0 && (initialize || PresentState(layer).fullPathHash != state))
                     animator.Play(state, layer, time);
             }
         }
@@ -204,7 +211,7 @@ namespace AtlasNet
                 if (parameter.type != AnimatorControllerParameterType.Trigger)
                     lastValues[parameter.nameHash] = ReadParameter(parameter);
             for (int layer = 0; layer < animator.layerCount; layer++)
-                lastStates[layer] = animator.GetCurrentAnimatorStateInfo(layer).fullPathHash;
+                lastStates[layer] = PresentState(layer).fullPathHash;
         }
 
         private object ReadParameter(AnimatorControllerParameter parameter)
@@ -231,9 +238,20 @@ namespace AtlasNet
             }
         }
 
+        private AnimatorStateInfo PresentState(int layer)
+        {
+            if (animator.IsInTransition(layer))
+            {
+                var next = animator.GetNextAnimatorStateInfo(layer);
+                if (next.fullPathHash != 0) return next;
+            }
+            return animator.GetCurrentAnimatorStateInfo(layer);
+        }
+
         private void WriteLayer(NetWriter output, int layer)
         {
-            var state = animator.GetCurrentAnimatorStateInfo(layer);
+            // An exiting gesture is not a new gesture on a destination or observer.
+            var state = PresentState(layer);
             output.Write((byte)layer);
             output.Write(state.fullPathHash);
             output.Write(state.normalizedTime);

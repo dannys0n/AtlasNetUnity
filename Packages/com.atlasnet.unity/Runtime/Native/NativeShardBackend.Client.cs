@@ -83,10 +83,10 @@ public partial class NativeShardBackend
     private double regionApplyAt;
 
     private readonly System.Collections.Generic.HashSet<EntityId> removedEntities = new();
-    private readonly System.Collections.Generic.Dictionary<(EntityId, uint), uint> streamInstances = new();
+    private readonly System.Collections.Generic.Dictionary<EntityId,
+        System.Collections.Generic.Dictionary<(uint Signal, byte Behaviour, byte Channel), uint>> stateSamples = new();
     private readonly System.Collections.Generic.Dictionary<EntityId,
         System.Collections.Generic.Dictionary<(byte, uint), (uint Epoch, uint Sequence)>> rpcStreams = new();
-    private readonly System.Collections.Generic.Dictionary<EntityId, double> lastTransformAt = new();
 
     public float TickInterpolation => 1f;
 
@@ -130,9 +130,8 @@ public partial class NativeShardBackend
         removedEntities.Clear();
         visibleScaleEntities.Clear();
         scaleInterestSupported = false;
-        streamInstances.Clear();
+        stateSamples.Clear();
         rpcStreams.Clear();
-        lastTransformAt.Clear();
         DebugRegions.Clear();
         pendingRegions.Clear();
         regionLastSeen.Clear();
@@ -155,6 +154,12 @@ public partial class NativeShardBackend
         if (client.Error != null) throw new IOException(client.Error);
         for (int i = 0; i < 128 && client.Incoming.TryDequeue(out var packet); i++)
             ReceiveClientSignal(packet);
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if (client.Incoming.IsEmpty)
+            for (int i = 0; i < 128 && client.Catchup.TryDequeue(out var sample); i++)
+                ReceiveClientSignal(sample, snapPose: true);
+#endif
 
         double now = Time.realtimeSinceStartupAsDouble;
         UpdateDebugRegions(now);
@@ -274,7 +279,7 @@ public partial class NativeShardBackend
         return packet;
     }
 
-    private void ReceiveClientSignal(byte[] packet)
+    private void ReceiveClientSignal(byte[] packet, bool snapPose = false)
     {
         using var reader = new NetReader(packet);
         if (packet.Length < HeaderSize || reader.ReadUInt() != PacketMagic || reader.ReadByte() != 1)
@@ -337,9 +342,7 @@ public partial class NativeShardBackend
             {
                 visibleScaleEntities.Remove(observed);
                 rpcStreams.Remove(observed);
-                streamInstances.Remove((observed, TransformSignal));
-                streamInstances.Remove((observed, AnimatorSignal));
-                lastTransformAt.Remove(observed);
+                stateSamples.Remove(observed);
                 if (manager.TryGet(observed, out var hidden) && !hidden.IsOwner)
                     manager.RemoveReplica(observed);
             }
@@ -364,9 +367,7 @@ public partial class NativeShardBackend
             removedEntities.Add(removed);
             visibleScaleEntities.Remove(removed);
             rpcStreams.Remove(removed);
-            streamInstances.Remove((removed, TransformSignal));
-            streamInstances.Remove((removed, AnimatorSignal));
-            lastTransformAt.Remove(removed);
+            stateSamples.Remove(removed);
             manager.RemoveReplica(removed);
             return;
         }
@@ -380,44 +381,38 @@ public partial class NativeShardBackend
                        (replica.AuthorityEpoch == epoch && replica.SimulationWorker != worker))) return;
         if (signal == SnapshotSignal)
         {
-
             var key = reader.ReadString();
             var owner = reader.ReadSessionId();
             if (scaleInterestSupported && owner != LocalSession && !visibleScaleEntities.Contains(entity)) return;
             var position = reader.ReadVector3();
             var rotation = reader.ReadQuaternion();
-            if (exists)
+            using var snapshot = new NetReader(reader.ReadBytes());
+            uint sampleTick = reader.HasRemaining ? reader.ReadUInt() : instance;
+
+            if (!exists)
             {
-                if (epoch == replica.AuthorityEpoch &&
-                    lastTransformAt.TryGetValue(entity, out double last) &&
-                    Time.unscaledTimeAsDouble - last < 1.1) return;
-                if (epoch != replica.AuthorityEpoch)
-                {
-                    streamInstances.Remove((entity, TransformSignal));
-                    streamInstances.Remove((entity, AnimatorSignal));
-                }
-                using var restored = new NetReader(reader.ReadBytes());
-                manager.ApplyBackendReplicaSnapshot(entity, restored);
-                manager.SetBackendReplicaAuthority(entity, worker, epoch);
-                if (replica.TryGetComponent(out NetworkTransform transform))
-                    manager.DispatchBackendTransform(entity, transform.BehaviourIndex, 3, position, rotation);
+                if (!manager.TryGetRegisteredPrefab(key, out var prefab))
+                    throw new IOException($"AtlasNet server selected unknown prefab {key}.");
+                replica = manager.CreateReplica(prefab, entity, owner, position, rotation, worker, epoch, snapshot);
+                AcceptStateSample(entity, SnapshotSignal, 0, sampleTick);
+                foreach (var component in replica.Behaviours) AcceptSnapshotComponent(entity, component, sampleTick);
                 return;
             }
-            using var snapshot = new NetReader(reader.ReadBytes());
-            if (!manager.TryGetRegisteredPrefab(key, out var prefab))
-                throw new IOException($"AtlasNet server selected unknown prefab {key}.");
-            manager.CreateReplica(prefab, entity, owner, position, rotation, worker, epoch, snapshot);
+
+            if (epoch != replica.AuthorityEpoch) stateSamples.Remove(entity);
+            if (!AcceptStateSample(entity, SnapshotSignal, 0, sampleTick)) return;
+            manager.ApplyBackendReplicaSnapshot(entity, snapshot, component => AcceptSnapshotComponent(entity, component, sampleTick));
+            manager.SetBackendReplicaAuthority(entity, worker, epoch);
             return;
         }
 
         if (!exists) return;
         if (epoch != replica.AuthorityEpoch)
         {
-            // Scale poses carry their authoritative worker and epoch. An
-            // existing cube can resume movement before the full snapshot arrives.
-            if (signal != TransformSignal || !UsesSpatialPoseBatch(replica)) return;
-            streamInstances.Remove((entity, TransformSignal));
-            lastTransformAt.Remove(entity);
+            // A committed worker may deliver its first pose before its full snapshot.
+            // Accept it for this existing replica without resetting the render buffers.
+            if (signal != TransformSignal) return;
+            stateSamples.Remove(entity);
             manager.SetBackendReplicaAuthority(entity, worker, epoch);
         }
         byte behaviour = reader.ReadByte();
@@ -427,18 +422,21 @@ public partial class NativeShardBackend
                 manager.DispatchBackendVariable(entity, behaviour, reader.ReadUShort(), reader.ReadBytes());
                 break;
             case TransformSignal:
-                if (!AcceptStreamInstance(entity, signal, instance)) break;
-                lastTransformAt[entity] = Time.unscaledTimeAsDouble;
                 byte flags = reader.ReadByte();
                 Vector3 position = reader.ReadVector3();
                 Quaternion rotation = reader.ReadQuaternion();
-                manager.DispatchBackendTransform(entity, behaviour, flags, position, rotation,
-                    (flags & 4) != 0 ? reader.ReadVector3() : default);
+                Vector3 scale = (flags & 4) != 0 ? reader.ReadVector3() : default;
+                uint poseTick = reader.HasRemaining ? reader.ReadUInt() : instance;
+                flags = AcceptPoseChannels(entity, behaviour, flags, poseTick);
+                if (flags != 0)
+                    manager.DispatchBackendTransform(entity, behaviour, flags, position, rotation, scale, snapPose);
                 break;
             case AnimatorSignal:
                 byte[] animation = reader.ReadBytes();
                 bool trigger = animation.Length == 8 && animation[6] == (byte)AnimatorControllerParameterType.Trigger;
-                if (trigger || AcceptStreamInstance(entity, signal, instance))
+                bool stamped = reader.HasRemaining;
+                uint animationTick = stamped ? reader.ReadUInt() : instance;
+                if ((trigger && !stamped) || AcceptStateSample(entity, signal, behaviour, animationTick, allowSameTick: trigger))
                     manager.DispatchBackendAnimator(entity, behaviour, animation);
                 break;
             case SequencedRpcSignal:
@@ -483,11 +481,11 @@ public partial class NativeShardBackend
             else
             {
                 if (!UsesSpatialPoseBatch(replica)) continue;
-                streamInstances.Remove((entity, TransformSignal));
+                stateSamples.Remove(entity);
                 manager.SetBackendReplicaAuthority(entity, worker, epoch);
             }
-            if (!AcceptStreamInstance(entity, TransformSignal, tick)) continue;
-            lastTransformAt[entity] = Time.unscaledTimeAsDouble;
+            flags = AcceptPoseChannels(entity, behaviour, flags, tick);
+            if (flags == 0) continue;
             manager.DispatchBackendTransform(entity, behaviour, flags, position, rotation, scale);
         }
         if (reader.HasRemaining) throw new IOException("Unexpected Scale pose batch data.");
@@ -514,12 +512,34 @@ public partial class NativeShardBackend
         }
     }
 
-    private bool AcceptStreamInstance(EntityId entity, uint signal, uint instance)
+    private byte AcceptSnapshotComponent(EntityId entity, NetworkBehaviour component, uint tick) => component switch
     {
-        var stream = (entity, signal);
-        if (streamInstances.TryGetValue(stream, out uint previous) &&
-            unchecked((int)(instance - previous)) <= 0) return false;
-        streamInstances[stream] = instance;
+        NetworkTransform => AcceptPoseChannels(entity, component.BehaviourIndex, 7, tick),
+        NetworkAnimator => AcceptStateSample(entity, AnimatorSignal, component.BehaviourIndex, tick) ? byte.MaxValue : (byte)0,
+        _ => byte.MaxValue
+    };
+
+    private byte AcceptPoseChannels(EntityId entity, byte behaviour, byte flags, uint tick)
+    {
+        if ((flags & ~7) != 0) throw new IOException("Invalid transform channels.");
+        byte accepted = 0;
+        for (byte channel = 1; channel <= 4; channel <<= 1)
+            if ((flags & channel) != 0 && AcceptStateSample(entity, TransformSignal, behaviour, tick, channel: channel))
+                accepted |= channel;
+        return accepted;
+    }
+
+    private bool AcceptStateSample(EntityId entity, uint signal, byte behaviour, uint tick, bool allowSameTick = false, byte channel = 0)
+    {
+        if (!stateSamples.TryGetValue(entity, out var streams))
+            stateSamples.Add(entity, streams = new());
+        var stream = (signal, behaviour, channel);
+        if (streams.TryGetValue(stream, out uint previous))
+        {
+            int difference = unchecked((int)(tick - previous));
+            if (difference < 0 || (difference == 0 && !allowSameTick)) return false;
+        }
+        streams[stream] = tick;
         return true;
     }
 }

@@ -142,6 +142,9 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
             {
                 accumulated -= interval;
                 Tick++;
+                // Publish the committed baseline before the first deltas from the new authority.
+                foreach (var obj in manager.SpawnedObjects)
+                    if (CanSimulate(obj) && !positions.ContainsKey(obj.EntityId)) PublishSnapshot(obj);
                 manager.TickBackendReplicas();
                 PublishScalePoseBatches();
                 bool publishSnapshots = Tick >= nextSnapshotTick;
@@ -166,8 +169,8 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
                     bool snapshotDue = scaleInterestEnabled
                         ? Tick % tickRate == ScaleSendPhase(obj.EntityId, tickRate)
                         : publishSnapshots;
-                    if (snapshotDue || !positions.ContainsKey(obj.EntityId)) PublishSnapshot(obj);
-                    Vector3 position = obj.transform.position;
+                    if (snapshotDue && positions.ContainsKey(obj.EntityId)) PublishSnapshot(obj);
+                    Vector3 position = obj.SimulationPosition;
                     if (awaitingFirstClientCommand.Contains(obj.EntityId))
                     {
                         // Keep snapshots flowing while AtlasNet finishes registering the client actor.
@@ -535,9 +538,10 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         WriteEntityHeader(writer, obj);
         writer.Write(obj.PrefabId);
         writer.Write(obj.OwnerSession);
-        writer.Write(obj.transform.position);
-        writer.Write(obj.transform.rotation);
+        writer.Write(obj.SimulationPosition);
+        writer.Write(obj.SimulationRotation);
         writer.WriteBytes(manager.CaptureReplicaSnapshot(obj.EntityId, default));
+        writer.Write(Tick);
         Publish(obj, SnapshotSignal, writer, spatialRadius: scaleInterestEnabled ? ScaleInterestRadius : 0);
     }
 
@@ -670,6 +674,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         writer.Write(position);
         writer.Write(rotation);
         if ((flags & 4) != 0) writer.Write(scale);
+        writer.Write(Tick);
         Publish(obj, TransformSignal, writer, stateStream: true, spatialRadius: scaleMotion ? ScaleInterestRadius : 0);
     }
 
@@ -684,6 +689,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         // complete sample so a newer packet can replace an older one safely.
         bool trigger = payload.Length == 8 && payload[6] == (byte)AnimatorControllerParameterType.Trigger;
         writer.WriteBytes(trigger ? payload : component.CaptureState());
+        writer.Write(Tick);
         Publish(obj, AnimatorSignal, writer, stateStream: !trigger);
     }
 

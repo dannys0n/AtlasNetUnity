@@ -41,6 +41,7 @@ namespace AtlasNet
         private readonly BufferedInterpolator<Quaternion> rotations = new(Quaternion.Slerp);
         private readonly BufferedInterpolator<Vector3> scales = new(Vector3.Lerp);
         private bool positionBuffered, rotationBuffered, scaleBuffered;
+        private Rigidbody simulationBody;
 
         public int SendIntervalTicks => Mathf.Max(1, sendIntervalTicks);
         public TransformWriter PositionWriter => positionWriter;
@@ -71,6 +72,27 @@ namespace AtlasNet
             }
         }
 
+        private void Awake() => simulationBody = Target.GetComponent<Rigidbody>();
+
+        private void SamplePose(out Vector3 position, out Quaternion rotation)
+        {
+            if (!simulationBody || simulationBody.isKinematic)
+            {
+                position = Position;
+                rotation = Rotation;
+                return;
+            }
+
+            // Rigidbody interpolation offsets Transform from the actual simulation pose.
+            position = simulationBody.position;
+            rotation = simulationBody.rotation;
+            if (inLocalSpace && Target.parent)
+            {
+                position = Target.parent.InverseTransformPoint(position);
+                rotation = Quaternion.Inverse(Target.parent.rotation) * rotation;
+            }
+        }
+
         public override void OnNetworkSpawn() => ResetPose();
 
         private void Update()
@@ -86,8 +108,7 @@ namespace AtlasNet
         public override void OnNetworkTick()
         {
             if (NetworkManager.Tick % (uint)SendIntervalTicks != 0) return;
-            Vector3 position = Position;
-            Quaternion rotation = Rotation;
+            SamplePose(out Vector3 position, out Quaternion rotation);
             float distance = Mathf.Max(0, positionThreshold);
             byte flags = 0;
             if (syncPosition && CanWrite(positionWriter) && (position - lastSentPosition).sqrMagnitude > distance * distance)
@@ -125,12 +146,12 @@ namespace AtlasNet
             return true;
         }
 
-        internal void AcceptServerState(byte flags, Vector3 position, Quaternion rotation, Vector3 scale)
+        internal void AcceptServerState(byte flags, Vector3 position, Quaternion rotation, Vector3 scale, bool snapPose = false)
         {
-            bool applyPosition = (flags & 1) != 0 && !(IsOwner && positionWriter == TransformWriter.Owner);
-            bool applyRotation = (flags & 2) != 0 && !(IsOwner && rotationWriter == TransformWriter.Owner);
+            bool applyPosition = syncPosition && (flags & 1) != 0 && !(IsOwner && positionWriter == TransformWriter.Owner);
+            bool applyRotation = syncRotation && (flags & 2) != 0 && !(IsOwner && rotationWriter == TransformWriter.Owner);
             bool applyScale = syncScale && (flags & 4) != 0 && !(IsOwner && scaleWriter == TransformWriter.Owner);
-            bool buffer = interpolate && !NetworkManager.IsServer;
+            bool buffer = interpolate && !NetworkManager.IsServer && !snapPose;
             float distance = Mathf.Max(0, snapDistance);
             bool snap = buffer && applyPosition && snapOnLargeMove &&
                 (position - lastReceivedPosition).sqrMagnitude > distance * distance;
@@ -171,16 +192,27 @@ namespace AtlasNet
 
         protected override void WriteExtraSnapshot(NetWriter writer)
         {
-            writer.Write(Position);
-            writer.Write(Rotation);
+            SamplePose(out Vector3 position, out Quaternion rotation);
+            writer.Write(position);
+            writer.Write(rotation);
             if (syncScale) writer.Write(Target.localScale);
         }
 
-        protected override void ReadExtraSnapshot(NetReader reader)
+        internal override void ReadExtraSnapshotChannels(NetReader reader, byte channels)
         {
-            Position = reader.ReadVector3();
-            Rotation = reader.ReadQuaternion();
-            if (syncScale) Target.localScale = reader.ReadVector3();
+            Vector3 position = reader.ReadVector3();
+            Quaternion rotation = reader.ReadQuaternion();
+            Vector3 scale = syncScale ? reader.ReadVector3() : default;
+            if (NetworkObject.HasCompletedSpawn && !NetworkManager.IsServer)
+            {
+                // Refreshes use the same interpolation and writer rules as live samples.
+                AcceptServerState(channels, position, rotation, scale);
+                return;
+            }
+
+            Position = position;
+            Rotation = rotation;
+            if (syncScale) Target.localScale = scale;
             ResetPose();
         }
 

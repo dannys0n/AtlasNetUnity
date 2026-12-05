@@ -12,6 +12,7 @@ namespace AtlasNet
         [SerializeField, HideInInspector] private string prefabId;
         private NetworkBehaviour[] behaviours;
         private bool completedSpawn;
+        private Rigidbody body;
         public string PrefabId
         {
             get
@@ -33,6 +34,9 @@ namespace AtlasNet
         public bool IsOwner => IsSpawned && Manager.IsClient && OwnerSession == Manager.LocalSession;
         public bool HasAuthority => IsSpawned && Manager.CanSimulate(this);
         internal NetworkBehaviour[] Behaviours => behaviours;
+        internal bool HasCompletedSpawn => completedSpawn;
+        internal Vector3 SimulationPosition => body && !body.isKinematic ? body.position : transform.position;
+        internal Quaternion SimulationRotation => body && !body.isKinematic ? body.rotation : transform.rotation;
 
 #if UNITY_EDITOR
         private void OnValidate() => RefreshPrefabId();
@@ -57,6 +61,7 @@ namespace AtlasNet
             Manager = manager;
             EntityId = id;
             OwnerSession = owner;
+            body = GetComponent<Rigidbody>();
             behaviours = GetComponents<NetworkBehaviour>();
             if (behaviours.Length > byte.MaxValue)
                 throw new InvalidOperationException("Too many NetworkBehaviours on one object");
@@ -90,8 +95,8 @@ namespace AtlasNet
 
         internal void WriteHandoff(NetWriter writer)
         {
-            writer.Write(transform.position);
-            writer.Write(transform.rotation);
+            writer.Write(SimulationPosition);
+            writer.Write(SimulationRotation);
             WriteSnapshot(writer, OwnerSession);
             foreach (var behaviour in behaviours)
             {
@@ -105,7 +110,14 @@ namespace AtlasNet
 
         internal void ReadHandoff(NetReader reader)
         {
-            transform.SetPositionAndRotation(reader.ReadVector3(), reader.ReadQuaternion());
+            Vector3 position = reader.ReadVector3();
+            Quaternion rotation = reader.ReadQuaternion();
+            transform.SetPositionAndRotation(position, rotation);
+            if (body)
+            {
+                body.position = position;
+                body.rotation = rotation;
+            }
             ReadSnapshot(reader);
             foreach (var behaviour in behaviours)
             {
@@ -160,7 +172,7 @@ namespace AtlasNet
             }
         }
 
-        internal void ReadSnapshot(NetReader reader)
+        internal void ReadSnapshot(NetReader reader, Func<NetworkBehaviour, byte> select = null)
         {
             int count = reader.ReadByte();
             if (count != behaviours.Length)
@@ -171,7 +183,9 @@ namespace AtlasNet
                 if (typeName != behaviours[i].GetType().FullName)
                     throw new InvalidOperationException($"Behaviour {i} differs for prefab {prefabId}: local {behaviours[i].GetType().FullName}, remote {typeName}");
                 byte[] data = reader.ReadBytes();
-                using (var content = new NetReader(data)) behaviours[i].ReadSnapshot(content);
+                byte channels = select?.Invoke(behaviours[i]) ?? byte.MaxValue;
+                if (channels != 0)
+                    using (var content = new NetReader(data)) behaviours[i].ReadSnapshot(content, channels);
             }
         }
     }

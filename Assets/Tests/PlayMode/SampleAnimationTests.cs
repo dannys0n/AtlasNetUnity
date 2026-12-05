@@ -14,6 +14,59 @@ namespace AtlasNetDemo.Tests
     {
         static void Set(object target, string field, object value) => target.GetType().GetField(field, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(target, value);
         [UnityTest]
+        public IEnumerator MigrationKeepsActiveWavePhaseAndDoesNotRestartAnExitingWave()
+        {
+            const string controllerPath = "Assets/Samples/AtlasNet Unity/0.1.0/00 Shared/Animations/LayeredRobot.controller";
+            var template = new GameObject("Migrating Animator");
+            var animator = template.AddComponent<Animator>();
+            animator.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(controllerPath);
+            template.AddComponent<NetworkAnimator>();
+            var prefab = template.GetComponent<NetworkObject>() ?? template.AddComponent<NetworkObject>();
+            var source = LegacyDemoTestManager.Create("Source animation worker");
+            var destination = LegacyDemoTestManager.Create("Destination animation worker");
+            var sourceId = new AtlasNet.EntityId(42);
+            try
+            {
+                var owner = new SessionId(7);
+                var first = source.CreateReplica(prefab, sourceId, owner, Vector3.zero, Quaternion.identity, 1, 1);
+                var sourceAnimator = first.GetComponent<Animator>();
+                yield return null;
+                int layer = sourceAnimator.GetLayerIndex("Wave overlay");
+                int resting = sourceAnimator.GetCurrentAnimatorStateInfo(layer).fullPathHash;
+                int wave = Animator.StringToHash("Wave overlay.Wave");
+                Assert.That(resting, Is.Not.EqualTo(wave).And.Not.Zero);
+
+                sourceAnimator.Play(wave, layer, .5f);
+                sourceAnimator.Update(0f);
+                var active = destination.RestoreMigratedReplica(prefab, sourceId, owner, 2, 2,
+                    source.CaptureMigrationState(sourceId)).GetComponent<Animator>();
+                Assert.That(active.GetCurrentAnimatorStateInfo(layer).fullPathHash, Is.EqualTo(wave));
+                Assert.That(active.GetCurrentAnimatorStateInfo(layer).normalizedTime, Is.EqualTo(.5f).Within(.01f));
+                destination.RemoveReplica(sourceId);
+
+                sourceAnimator.CrossFade(resting, .5f, layer, 0f);
+                sourceAnimator.Update(.02f);
+                Assert.IsTrue(sourceAnimator.IsInTransition(layer));
+                Assert.That(sourceAnimator.GetCurrentAnimatorStateInfo(layer).fullPathHash, Is.EqualTo(wave));
+                var exiting = destination.RestoreMigratedReplica(prefab, sourceId, owner, 2, 2,
+                    source.CaptureMigrationState(sourceId)).GetComponent<Animator>();
+                Assert.That(exiting.GetCurrentAnimatorStateInfo(layer).fullPathHash, Is.EqualTo(resting));
+                yield return null;
+                Assert.That(exiting.GetCurrentAnimatorStateInfo(layer).fullPathHash, Is.EqualTo(resting));
+            }
+            finally
+            {
+                source.RemoveReplica(sourceId);
+                destination.RemoveReplica(sourceId);
+                source.Stop();
+                destination.Stop();
+                Object.DestroyImmediate(source.gameObject);
+                Object.DestroyImmediate(destination.gameObject);
+                Object.DestroyImmediate(template);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator AnimatorSampleReplicatesMovementParametersTriggersAndLateJoinState()
         {
             const string Root = "Assets/Samples/AtlasNet Unity/0.1.0/00 Shared/Prefabs/";

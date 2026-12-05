@@ -291,7 +291,7 @@ namespace AtlasNet
             WriteExtraSnapshot(writer);
         }
 
-        internal void ReadSnapshot(NetReader reader)
+        internal void ReadSnapshot(NetReader reader, byte channels = byte.MaxValue)
         {
             int count = reader.ReadUShort();
             for (int i = 0; i < count; i++)
@@ -302,8 +302,10 @@ namespace AtlasNet
                     throw new InvalidOperationException($"Missing variable {id} on {GetType().Name}; prefab versions differ");
                 using (var valueReader = new NetReader(payload)) variable.Read(valueReader);
             }
-            ReadExtraSnapshot(reader);
+            ReadExtraSnapshotChannels(reader, channels);
         }
+
+        internal virtual void ReadExtraSnapshotChannels(NetReader reader, byte channels) => ReadExtraSnapshot(reader);
 
         internal void WriteOwnerState(NetWriter writer)
         {
