@@ -33,6 +33,4 @@ AtlasNet captures and restores the root position and rotation. Use `IsReplaying`
 
 ## Try it
 
-Import **00 Shared** and **Soccer** to run **Client Predicted Soccer**. It predicts player movement and keeps ball contacts, ball physics, and scoring authoritative. The Soccer sample requires URP, Unity UI, and TMP Essential Resources.
-
-For smaller examples, import **09 Client Prediction** after **00 Shared** in a URP project. Open **09_ClientPrediction** for the stock controller or **09_CustomPrediction** for a dash with a reconciled cooldown. Open the same scene in two instances, start **Host** in one, and select **Join** in the other.
+Import **09 Client Prediction** after **00 Shared** in a URP project. Open **09_ClientPrediction** for the stock controller or **09_CustomPrediction** for a dash with a reconciled cooldown. Open the same scene in two instances, start **Host** in one, and select **Join** in the other.

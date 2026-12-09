@@ -27,7 +27,7 @@ Unity can also install from a local `Packages/com.atlasnet.unity/package.json` c
 
 ## Import samples
 
-In Package Manager, select **AtlasNet Unity → Samples**. Import **00 Shared** first, then **01 Client Authority**. For predicted movement, import **09 Client Prediction** in a URP project. **Soccer** also requires Unity UI and TMP Essential Resources.
+In Package Manager, select **AtlasNet Unity → Samples**. Import **00 Shared** first, then **01 Client Authority**. For predicted movement, import **09 Client Prediction** in a URP project. For **Native Soccer**, import **00 Shared**, install URP and Unity UI, and import TMP Essential Resources. Open **NativeSoccer** and connect to an AtlasNet backend running the matching scene and prefab list.
 
 Unity copies samples under `Assets/Samples/AtlasNet Unity/<package version>/`. An existing imported copy stays on disk when you update the package. Reimport to get updated sample files and preserve any local edits first.
 
