@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.ComponentModel;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using AtlasNet.Samples.Soccer.QrCodeGenerator;
 using UnityEditor;
@@ -11,36 +13,44 @@ using UnityEditor.Build.Reporting;
 using UnityEditor.UIElements;
 using UnityEngine;
 using UnityEngine.UIElements;
+using UnityEngine.Networking;
 
 namespace AtlasNet.Editor
 {
     public sealed class AtlasNetDeploymentWindow : EditorWindow
     {
         private static readonly string Project = Path.GetDirectoryName(Application.dataPath);
-        private static readonly string Output = Path.Combine(Project, "Builds", "AtlasNet Development");
+        private const string DefaultBuildFolder = "AtlasNet Development";
         private static readonly string Preferences = "AtlasNet.Eks." + Project + ".";
+        private static string BuildFolderName => EditorPrefs.GetString(Preferences + "BuildFolderName", DefaultBuildFolder);
+        private static string BuildRelativePath => Path.Combine("Builds", BuildFolderName);
+        private static string Output => Path.Combine(Project, BuildRelativePath);
+        private static string WindowsRelativePath => EditorPrefs.GetString(Preferences + "WindowsOutput",
+            Path.Combine("Builds", "NativeSoccer-Windows"));
+        private static string DisplayPath(string relative) => Path.DirectorySeparatorChar + relative;
         private static readonly ConcurrentQueue<string> Lines = new();
         private static Process operation;
         private static string running;
         private static string joinUrl, nativeAddress;
         private static string result;
         private static bool failed;
+        private static string clusterPlanSummary;
         private static readonly StringBuilder Transcript = new();
 
         private TextField integration, terraform, profile, cidr, runtime;
         private IntegerField workers;
         private ObjectField serverProfile, webProfile;
         private VisualElement inputs;
-        private Foldout terraformStep, buildStep, packageStep, clusterStep, deployStep, clusterManagement;
-        private DropdownField clusterMode;
-        private Button applyClusterPlan, buildLinux, containerize;
-        private Label awsStatus, terraformStatus, linuxStatus, buildStatus, dockerStatus, packageStatus, clusterStatus;
+        private Foldout terraformStep, buildStep, packageStep, startStep, deployStep, teardownStep;
+        private Button deployBuild, buildLinux, containerize;
+        private Label awsStatus, terraformStatus, linuxStatus, buildStatus, dockerStatus, runtimeStatus, packageStatus, deployStatus;
         private Image qrImage;
         private Texture2D qrTexture;
         private string renderedUrl;
         private ScrollView console;
         private Label log, commandStatus;
-        private static bool awsReady, terraformReady, dockerReady, clusterReady, canStart, canStop, canPublish;
+        private UnityWebRequest cidrLookup;
+        private static bool awsReady, terraformReady, dockerReady, runtimeReady, canStart, canStop, canPublish;
         private TextField connection, nativeConnection;
         private Button openJoin, copyJoin, copyNative;
 
@@ -66,10 +76,18 @@ namespace AtlasNet.Editor
             rootVisualElement.Add(scroll);
             var banner = new VisualElement();
             banner.AddToClassList("banner");
-            var title = new Label("ATLASNET");
+            var logo = new Image
+            {
+                image = AssetDatabase.LoadAssetAtPath<Texture2D>(
+                    "Packages/com.atlasnet.unity/Editor/Inspectors/AtlasNetLogo.png"),
+                scaleMode = ScaleMode.ScaleToFit,
+                tooltip = "AtlasNet"
+            };
+            logo.AddToClassList("banner-logo");
+            banner.Add(logo);
+            var title = new Label("AtlasNet");
             title.AddToClassList("banner-title");
             banner.Add(title);
-            banner.Add(new Label("AWS EKS Deployment"));
             scroll.Add(banner);
 
             inputs = new VisualElement();
@@ -79,16 +97,43 @@ namespace AtlasNet.Editor
             integration = Folder(setup, "Integration tools", "Integration", Directory.Exists(sibling) ? sibling : "");
             profile = Text(setup, "AWS CLI profile", "Profile", "atlasnet-dev");
             var setupActions = Row(setup);
+            if (Application.platform == RuntimePlatform.WindowsEditor)
+                ActionButton(setupActions, "Sign in to AWS", SignInToAws);
+            else
+                ActionButton(setupActions, "Copy AWS sign-in command", () => EditorGUIUtility.systemCopyBuffer = AwsSignInCommand());
             ActionButton(setupActions, "Validate AWS", () => Run("CheckAws")).AddToClassList("primary");
             awsStatus = StepStatus(setupActions);
 
-            terraformStep = Step("2. Validate Terraform");
-            terraform = Folder(terraformStep, "Terraform configuration", "Terraform", integration.value);
-            var terraformActions = Row(terraformStep);
-            ActionButton(terraformActions, "Validate Terraform", () => Run("CheckTerraform"));
-            terraformStatus = StepStatus(terraformActions);
+            buildStep = Step("2. Build your game server");
+            var buildFolder = new TextField("Build Folder Name") { value = BuildFolderName, isDelayed = true };
+            buildFolder.tooltip = "A folder inside this project's Builds directory.";
+            buildStep.Add(buildFolder);
+            var buildPathRow = Row(buildStep);
+            var buildPath = new TextField("Build output path") { isReadOnly = true, value = DisplayPath(BuildRelativePath) };
+            buildPath.style.flexGrow = 1;
+            buildPathRow.Add(buildPath);
+            ActionButton(buildPathRow, "Reveal folder", () => RevealBuildFolder(Output));
+            buildFolder.RegisterValueChangedCallback(e =>
+            {
+                string name = e.newValue.Trim();
+                if (!IsBuildFolderName(name))
+                {
+                    buildFolder.SetValueWithoutNotify(BuildFolderName);
+                    result = "Enter a single build folder name without a path.";
+                    failed = true;
+                    Refresh();
+                    return;
+                }
 
-            buildStep = Step("3. Build your game server");
+                buildFolder.SetValueWithoutNotify(name);
+                if (name == BuildFolderName) return;
+                EditorPrefs.SetString(Preferences + "BuildFolderName", name);
+                buildPath.SetValueWithoutNotify(DisplayPath(BuildRelativePath));
+                result = null;
+                failed = false;
+                InvalidateClusterPlans();
+            });
+
             var linuxRequirements = Row(buildStep);
             linuxRequirements.Add(new Label("Linux Dedicated Server Build Support"));
             Help(linuxRequirements, "Required to build the headless Linux x64 server for AtlasNet. In Unity Hub, open Installs, choose Add modules for this Editor version, and select Linux Dedicated Server Build Support. Restart the Editor after installation.");
@@ -97,54 +142,98 @@ namespace AtlasNet.Editor
             serverProfile = Profile(buildStep, "Linux Dedicated Server", "ServerProfile", "Native Soccer - Linux Server");
             webProfile = Profile(buildStep, "Web client", "WebProfile", "Native Soccer - Web Client");
             var buildActions = Row(buildStep);
-            buildLinux = ActionButton(buildActions, "Build server", () => Build(serverProfile, true));
-            ActionButton(buildActions, "Build Web client", () => Build(webProfile, false));
-            Help(buildActions, "Build the Web client only if you want players to join from a browser. A server-only build supports native clients.");
+            buildLinux = ActionButton(buildActions, "Build server", () => Build(serverProfile, BuildKind.LinuxServer));
+            ActionButton(buildActions, "Build Web client", () => Build(webProfile, BuildKind.Web));
+            Help(buildActions, "Build the Web client for browser players. If Unity switches to the Web profile, click Build Web client again when the switch finishes.");
             buildStatus = StepStatus(buildActions);
 
-            packageStep = Step("4. Containerize your server");
+            var nativeStep = Step("2.5. Build native clients (optional)");
+            var windowsProfile = Profile(nativeStep, "Windows client", "WindowsProfile", "Native Soccer - Windows Client");
+            var nativePathRow = Row(nativeStep);
+            var nativePath = new TextField("Build output path") { value = DisplayPath(WindowsRelativePath), isDelayed = true };
+            nativePath.style.flexGrow = 1;
+            nativePathRow.Add(nativePath);
+            nativePath.RegisterValueChangedCallback(change =>
+            {
+                var parts = change.newValue.Trim().Replace('\\', '/').TrimStart('/').Split('/');
+                if (parts.Length < 2 || !string.Equals(parts[0], "Builds", StringComparison.OrdinalIgnoreCase) ||
+                    Array.Exists(parts, part => part != part.Trim() || !IsBuildFolderName(part)))
+                {
+                    nativePath.SetValueWithoutNotify(DisplayPath(WindowsRelativePath));
+                    result = "Enter a project-relative Windows build folder under Builds.";
+                    failed = true;
+                    Refresh();
+                    return;
+                }
+
+                parts[0] = "Builds";
+                EditorPrefs.SetString(Preferences + "WindowsOutput", Path.Combine(parts));
+                nativePath.SetValueWithoutNotify(DisplayPath(WindowsRelativePath));
+                result = null;
+                failed = false;
+                Refresh();
+            });
+            ActionButton(nativePathRow, "Reveal folder",
+                () => RevealBuildFolder(Path.Combine(Project, WindowsRelativePath)));
+            var nativeActions = Row(nativeStep);
+            ActionButton(nativeActions, "Build Windows client", () => Build(windowsProfile, BuildKind.WindowsClient));
+            Help(nativeActions, "Builds NativeSoccer.exe in the selected Windows output folder. Use it to join by native UDP or run Remote Manager.");
+
+            packageStep = Step("3. Containerize your server");
             var dockerRequirements = Row(packageStep);
             dockerRequirements.Add(new Label("Docker installed and running"));
             Help(dockerRequirements, "Start Docker and use a Linux container engine. Validate checks that Unity can find the Docker CLI and reach its running engine.");
             ActionButton(dockerRequirements, "Validate", () => Run("CheckDocker")).AddToClassList("requirement-action");
             dockerStatus = StepStatus(dockerRequirements);
-            runtime = Folder(packageStep, "Linux AtlasNet binaries", "Runtime", Path.GetFullPath(Path.Combine(sibling, "..", "..", "..", "build")));
+            string buildRoot = Path.GetFullPath(Path.Combine(sibling, "..", "..", "..", "build"));
+            string unityRuntime = Path.Combine(buildRoot, "unity-linux-runtime");
+            runtime = Folder(packageStep, "Linux AtlasNet binaries", "Runtime",
+                Directory.Exists(unityRuntime) ? unityRuntime : buildRoot);
+            var runtimeActions = Row(packageStep);
+            ActionButton(runtimeActions, "Validate AtlasNet Runtime", () => Run("CheckRuntime"));
+            Help(runtimeActions, "Checks the selected folder for the Unity Linux x64 binaries and required ingress support before Docker packages the server.");
+            runtimeStatus = StepStatus(runtimeActions);
             var packageActions = Row(packageStep);
             containerize = ActionButton(packageActions, "Containerize with Docker", () => Run("Package"));
             packageStatus = StepStatus(packageActions);
 
-            clusterStep = Step("5. Connect to your EKS cluster");
-            var clusterActions = Row(clusterStep);
-            ActionButton(clusterActions, "Validate cluster", () => Run("ClusterStatus"));
-            clusterStatus = StepStatus(clusterActions);
-            var infrastructure = new Foldout { text = "Manage dev cluster", value = false };
-            terraformStep.Add(infrastructure);
-            cidr = Text(infrastructure, "Allowed admin IP (CIDR)", "Cidr", "");
-            cidr.tooltip = "Your public IPv4 address followed by /32, such as 203.0.113.10/32. Required when starting or updating EKS access.";
+            terraformStep = Step("4. Validate Terraform");
+            terraform = Folder(terraformStep, "Terraform configuration", "Terraform", integration.value);
+            var terraformActions = Row(terraformStep);
+            ActionButton(terraformActions, "Validate Terraform", () => Run("CheckTerraform"));
+            terraformStatus = StepStatus(terraformActions);
+
+            startStep = Step("5. Start/Update EKS Cluster");
+            var cidrRow = Row(startStep);
+            cidr = Text(cidrRow, "Allowed admin IP (CIDR)", "Cidr", "");
+            cidr.style.flexGrow = 1;
+            cidr.tooltip = "Your public IPv4 address followed by /32, such as 203.0.113.10/32.";
+            var detectIp = ActionButton(cidrRow, "Use my public IP", DetectAdminCidr);
+            detectIp.tooltip = "Look up your current public IPv4 using AWS and fill in the /32 CIDR.";
             workers = new IntegerField("Worker count") { value = EditorPrefs.GetInt(Preferences + "Workers", 4) };
             workers.RegisterValueChangedCallback(e =>
             {
                 EditorPrefs.SetInt(Preferences + "Workers", e.newValue);
                 InvalidateClusterPlans();
             });
-            infrastructure.Add(workers);
-            clusterMode = new DropdownField("Cluster action", new System.Collections.Generic.List<string> { "Start or update", "Publish browser endpoint", "Stop" }, 0);
-            clusterMode.RegisterValueChangedCallback(_ => Refresh());
-            infrastructure.Add(clusterMode);
-            var planActions = Row(infrastructure);
-            applyClusterPlan = ActionButton(planActions, "Apply plan", ReviewClusterPlan);
-            applyClusterPlan.AddToClassList("primary");
-            Help(planActions,
-                "Start or update\nterraform init\nterraform validate\nterraform plan -out=start.tfplan\n\n" +
-                "Stop\nterraform init\nterraform validate\nterraform output -raw cluster_name\nterraform state list\nterraform plan -destroy -target=... -out=stop.tfplan\n\n" +
-                "Publish browser endpoint\nterraform init and plan in the CloudFront configuration, using the running EKS load balancer.\n\n" +
-                "Apply after review\nterraform show -json <plan>\nterraform apply <plan>");
+            startStep.Add(workers);
+            var startActions = Row(startStep);
+            ActionButton(startActions, "Start/update cluster", () => Run("Plan")).AddToClassList("primary");
+            Help(startActions, "Generates a Terraform plan and opens a confirmation to apply it. Skip this if the cluster already has the desired settings.\n\nterraform init\nterraform validate\nterraform plan -out=start.tfplan\nterraform show -json start.tfplan\nterraform apply start.tfplan");
 
-            deployStep = Step("6. Deploy to EKS");
+            deployStep = Step("6. Upload and Deploy to EKS");
+            var browser = new Foldout { text = "Browser endpoint (Web builds)", value = true };
+            deployStep.Add(browser);
+            var browserActions = Row(browser);
+            ActionButton(browserActions, "Publish browser endpoint", () => Run("PlanEdge"));
+            Help(browserActions, "Publish the HTTPS endpoint after EKS starts if browsers will join. The tool opens an apply confirmation after generating the CloudFront plan.");
             var deployActions = Row(deployStep);
-            ActionButton(deployActions, "Deploy build", () => Run("Deploy")).AddToClassList("primary");
+            deployBuild = ActionButton(deployActions, "Upload and deploy build", () => Run("Deploy"));
+            deployBuild.AddToClassList("primary");
             ActionButton(deployActions, "Refresh status", () => Run("Status"));
-            Help(deployActions, "Browser builds require a published HTTPS endpoint. Set it up under Manage dev cluster. Native clients use the public UDP address directly.");
+            Help(deployActions, "Checks EKS readiness, uploads the packaged images to Amazon ECR, and deploys them to Kubernetes.");
+            deployStatus = StepStatus(deployStep);
+
             nativeConnection = new TextField("Native UDP address") { isReadOnly = true };
             deployStep.Add(nativeConnection);
             copyNative = ActionButton(Row(deployStep), "Copy native address", () => EditorGUIUtility.systemCopyBuffer = nativeAddress);
@@ -162,6 +251,11 @@ namespace AtlasNet.Editor
             copyJoin = ActionButton(endpointActions, "Copy join link", () => EditorGUIUtility.systemCopyBuffer = joinUrl);
             openJoin = ActionButton(endpointActions, "Open in browser", () => Application.OpenURL(joinUrl));
 
+            teardownStep = Step("7. Teardown EKS");
+            var stopActions = Row(teardownStep);
+            ActionButton(stopActions, "Teardown EKS", () => Run("PlanStop")).AddToClassList("destructive");
+            Help(stopActions, "Generates a shutdown plan and opens an apply confirmation. Uses the settings from Start/Update EKS Cluster. The image registry, claims volume, and CloudFront hostname are retained.\n\nterraform init\nterraform validate\nterraform output -raw cluster_name\nterraform state list\nterraform plan -destroy -target=... -out=stop.tfplan\nterraform show -json stop.tfplan\nterraform apply stop.tfplan");
+
             var output = new VisualElement { name = "command-output" };
             output.AddToClassList("command-output");
             var outputHeader = Row(output);
@@ -177,8 +271,6 @@ namespace AtlasNet.Editor
             output.Add(console);
             rootVisualElement.Add(output);
 
-            infrastructure.SetEnabled(false);
-            clusterManagement = infrastructure;
             foreach (var field in new[] { integration, profile })
                 field.RegisterValueChangedCallback(_ =>
                 {
@@ -187,9 +279,13 @@ namespace AtlasNet.Editor
                 });
             terraform.RegisterValueChangedCallback(_ => ResetTerraform());
             cidr.RegisterValueChangedCallback(_ => InvalidateClusterPlans());
-            runtime.RegisterValueChangedCallback(_ => InvalidatePackage());
-            serverProfile.RegisterValueChangedCallback(_ => { SaveProgress("ServerBuilt", false); InvalidatePackage(); });
-            webProfile.RegisterValueChangedCallback(_ => { SaveProgress("WebBuilt", false); InvalidatePackage(); });
+            runtime.RegisterValueChangedCallback(_ =>
+            {
+                runtimeReady = false;
+                InvalidatePackage();
+            });
+            serverProfile.RegisterValueChangedCallback(_ => { SetArtifactStale("Server", true); InvalidatePackage(); });
+            webProfile.RegisterValueChangedCallback(_ => { SetArtifactStale("Web", true); InvalidatePackage(); });
             Refresh();
         }
 
@@ -198,7 +294,74 @@ namespace AtlasNet.Editor
         private void OnDisable()
         {
             EditorApplication.update -= UpdateOperation;
+            EditorApplication.delayCall -= ConfirmStartPlan;
+            EditorApplication.delayCall -= ConfirmStopPlan;
+            EditorApplication.delayCall -= ConfirmBrowserPlan;
+            var request = cidrLookup;
+            cidrLookup = null;
+            request?.Dispose();
             DestroyQr();
+        }
+
+        private void DetectAdminCidr()
+        {
+            if (operation != null || cidrLookup != null) return;
+
+            var request = UnityWebRequest.Get("https://checkip.amazonaws.com");
+            request.timeout = 10;
+            cidrLookup = request;
+            try
+            {
+                request.SendWebRequest().completed += _ => CompleteAdminCidrLookup(request);
+            }
+            catch (Exception error)
+            {
+                cidrLookup = null;
+                request.Dispose();
+                ReportAdminCidrFailure(error.Message);
+            }
+            Refresh();
+        }
+
+        private void CompleteAdminCidrLookup(UnityWebRequest request)
+        {
+            if (cidrLookup != request) return;
+            cidrLookup = null;
+            using (request)
+            {
+                if (request.result == UnityWebRequest.Result.Success &&
+                    TryGetAdminCidr(request.downloadHandler.text, out string detected))
+                {
+                    result = "Admin CIDR filled in.";
+                    failed = false;
+                    cidr.value = detected;
+                }
+                else
+                {
+                    ReportAdminCidrFailure(request.error ?? "AWS did not return an IPv4 address.");
+                }
+            }
+            Refresh();
+        }
+
+        private static bool TryGetAdminCidr(string response, out string detected)
+        {
+            string candidate = response.Trim();
+            if (IPAddress.TryParse(candidate, out var address) && address.AddressFamily == AddressFamily.InterNetwork &&
+                candidate == address.ToString())
+            {
+                detected = candidate + "/32";
+                return true;
+            }
+            detected = null;
+            return false;
+        }
+
+        private static void ReportAdminCidrFailure(string error)
+        {
+            result = "Could not detect your public IPv4. Enter the CIDR manually.";
+            failed = true;
+            Append(error);
         }
 
         private Foldout Step(string title)
@@ -232,27 +395,29 @@ namespace AtlasNet.Editor
             parent.Add(icon);
         }
 
-        private (string plan, string apply, bool ready, string confirmation) ClusterPlan() => clusterMode.index switch
-        {
-            1 => ("PlanEdge", "ApplyEdge", canPublish,
-                "Apply the reviewed CloudFront plan and publish the HTTPS browser endpoint? AWS resources can incur charges."),
-            2 => ("PlanStop", "Stop", canStop,
-                "Apply the reviewed shutdown plan? The image registry, claims volume, and CloudFront hostname are retained."),
-            _ => ("Plan", "Start", canStart,
-                "Apply the reviewed infrastructure plan? AWS resources can incur charges.")
-        };
+        private void ConfirmStartPlan() =>
+            ConfirmPlan(canStart, "Start", "Start/update EKS cluster", "Apply this plan? AWS resources can incur charges.", "Apply");
 
-        private void ReviewClusterPlan()
+        private void ConfirmStopPlan() =>
+            ConfirmPlan(canStop, "Stop", "Teardown EKS",
+                "Remove the EKS cluster and workers? The image registry, claims volume, and CloudFront hostname are retained.", "Tear down");
+
+        private void ConfirmBrowserPlan() =>
+            ConfirmPlan(canPublish, "ApplyEdge", "Publish browser endpoint",
+                "Apply this plan to publish or update the CloudFront HTTPS endpoint? AWS resources can incur charges.", "Publish");
+
+        private void ConfirmPlan(bool ready, string action, string title, string message, string confirm)
         {
-            var plan = ClusterPlan();
-            if (!plan.ready)
+            if (operation != null || !ready) return;
+            canStart = canStop = canPublish = false;
+            string summary = clusterPlanSummary ?? "The Terraform plan is ready. See Output for details.";
+            if (EditorUtility.DisplayDialog(title, summary + "\n\n" + message, confirm, "Cancel"))
+                Run(action);
+            else
             {
-                Run(plan.plan);
-                return;
+                result = title + " canceled.";
+                Refresh();
             }
-
-            if (EditorUtility.DisplayDialog("Apply reviewed plan", plan.confirmation, "Apply", "Cancel"))
-                Run(plan.apply);
         }
 
         private static Label StepStatus(VisualElement parent)
@@ -263,12 +428,44 @@ namespace AtlasNet.Editor
             return label;
         }
 
-        private static bool Progress(string key) => SessionState.GetBool(Preferences + key, false);
-        private static void SaveProgress(string key, bool value) => SessionState.SetBool(Preferences + key, value);
+        private static bool IsBuildFolderName(string name) =>
+            name.Length > 0 && !name.EndsWith(".", StringComparison.Ordinal) &&
+            name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 &&
+            !name.Contains("/") && !name.Contains("\\") && !name.Contains(":") &&
+            (Application.platform != RuntimePlatform.WindowsEditor ||
+             !System.Text.RegularExpressions.Regex.IsMatch(name,
+                 @"^(CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)",
+                 System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+
+        private void RevealBuildFolder(string directory)
+        {
+            try
+            {
+                Directory.CreateDirectory(directory);
+                EditorUtility.RevealInFinder(directory);
+            }
+            catch (Exception error)
+            {
+                result = "Could not reveal the build folder. See Output.";
+                failed = true;
+                Append(error.Message);
+                Refresh();
+            }
+        }
+
+        private static string ProgressKey(string key) => BuildFolderName == DefaultBuildFolder
+            ? Preferences + key
+            : Preferences + "BuildFolder." + BuildFolderName + "." + key;
+
+        private static bool ArtifactReady(string artifact, string path) =>
+            !EditorPrefs.GetBool(ProgressKey(artifact + "NeedsRefresh"), false) && File.Exists(Path.Combine(Output, path));
+
+        private static void SetArtifactStale(string artifact, bool stale) =>
+            EditorPrefs.SetBool(ProgressKey(artifact + "NeedsRefresh"), stale);
 
         private void ResetTerraform()
         {
-            terraformReady = clusterReady = false;
+            terraformReady = false;
             joinUrl = nativeAddress = null;
             InvalidateClusterPlans();
         }
@@ -281,7 +478,7 @@ namespace AtlasNet.Editor
 
         private void InvalidatePackage()
         {
-            SaveProgress("Packaged", false);
+            SetArtifactStale("Package", true);
             Refresh();
         }
 
@@ -350,35 +547,59 @@ namespace AtlasNet.Editor
             Refresh();
         }
 
-        private void Build(ObjectField field, bool server)
+        private enum BuildKind { LinuxServer, Web, WindowsClient }
+
+        private void Build(ObjectField field, BuildKind kind)
         {
             try
             {
-                if (server && !HasLinuxServerSupport())
+                if (kind == BuildKind.LinuxServer && !HasLinuxServerSupport())
                     throw new InvalidOperationException("Install Linux Dedicated Server Build Support before building the server.");
                 if (field.value is not BuildProfile buildProfile) throw new InvalidOperationException("Select a build profile.");
                 // BuildProfile stores the platform and standalone subtarget in serialized fields.
                 using var settings = new SerializedObject(buildProfile);
                 int? target = settings.FindProperty("m_BuildTarget")?.intValue;
                 int? subtarget = settings.FindProperty("m_Subtarget")?.intValue;
-                if (server && (target != (int)BuildTarget.StandaloneLinux64 || subtarget != (int)StandaloneBuildSubtarget.Server))
-                    throw new InvalidOperationException("Select a Linux x64 Dedicated Server build profile.");
-                if (!server && target != (int)BuildTarget.WebGL)
-                    throw new InvalidOperationException("Select a Web build profile.");
+                var (expectedTarget, expectedSubtarget, folder, filename, profileName, artifact) = kind switch
+                {
+                    BuildKind.LinuxServer => (BuildTarget.StandaloneLinux64, (int?)StandaloneBuildSubtarget.Server,
+                        "linux", "NativeSoccer.x86_64", "Linux x64 Dedicated Server", "Server"),
+                    BuildKind.WindowsClient => (BuildTarget.StandaloneWindows64, (int?)StandaloneBuildSubtarget.Player,
+                        "windows", "NativeSoccer.exe", "Windows x64 client", null),
+                    _ => (BuildTarget.WebGL, (int?)null, "web", null, "Web", "Web")
+                };
+                if (target != (int)expectedTarget || (expectedSubtarget.HasValue && subtarget != expectedSubtarget))
+                    throw new InvalidOperationException($"Select a {profileName} build profile.");
+                if (kind == BuildKind.Web &&
+                    (BuildProfile.GetActiveBuildProfile() != buildProfile ||
+                        EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL))
+                {
+                    BuildProfile.SetActiveBuildProfile(buildProfile);
+                    result = "Switching to the Web build profile";
+                    failed = false;
+                    Append("After Unity finishes switching to the Web profile, click Build Web client again.");
+                    Refresh();
+                    return;
+                }
                 if (!UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-                string destination = Path.Combine(Output, server ? "linux" : "web");
+                string destination = kind == BuildKind.WindowsClient
+                    ? Path.Combine(Project, WindowsRelativePath)
+                    : Path.Combine(Output, folder);
                 Directory.CreateDirectory(destination);
-                string executable = server ? Path.Combine(destination, "NativeSoccer.x86_64") : destination;
-                SaveProgress(server ? "ServerBuilt" : "WebBuilt", false);
-                InvalidatePackage();
-                Append(server ? "> Unity BuildPipeline (Linux Dedicated Server)" : "> Unity BuildPipeline (Web)");
+                string executable = filename == null ? destination : Path.Combine(destination, filename);
+                if (artifact != null)
+                {
+                    SetArtifactStale(artifact, true);
+                    InvalidatePackage();
+                }
+                Append($"> Unity BuildPipeline ({profileName})");
                 var report = BuildPipeline.BuildPlayer(new BuildPlayerWithProfileOptions
                 {
                     buildProfile = buildProfile,
                     locationPathName = executable
                 });
                 bool succeeded = report.summary.result == BuildResult.Succeeded;
-                SaveProgress(server ? "ServerBuilt" : "WebBuilt", succeeded);
+                if (artifact != null) SetArtifactStale(artifact, !succeeded);
                 result = succeeded ? "Build complete" : "Build failed";
                 failed = !succeeded;
                 Append(succeeded
@@ -398,24 +619,28 @@ namespace AtlasNet.Editor
                 if (!File.Exists(script))
                     throw new FileNotFoundException("Select the AtlasNet integrations/UnityNative/terraform folder.");
                 string command = "& " + Argument(script) + " -Action " + Argument(action);
-                if (action != "CheckAws" && action != "CheckDocker")
+                bool checksRuntime = action == "CheckRuntime" || action == "Package";
+                if (action != "CheckAws" && action != "CheckDocker" && !checksRuntime)
                 {
                     if (string.IsNullOrWhiteSpace(terraform.value))
                         throw new InvalidOperationException("Select the Terraform configuration folder.");
                     command += " -TerraformDirectory " + Argument(Path.GetFullPath(terraform.value));
                 }
-                if (action != "CheckTerraform" && action != "CheckDocker")
+                if (action != "CheckTerraform" && action != "CheckDocker" && action != "CheckRuntime")
                     command += " -AwsProfile " + Argument(profile.value);
+                if (checksRuntime)
+                    command += " -RuntimeDirectory " + Argument(runtime.value);
                 if (action == "Package")
-                    command += " -RuntimeDirectory " + Argument(runtime.value) +
-                        " -ServerDirectory " + Argument(Path.Combine(Output, "linux"));
-                if (action == "Package" && WebBuildReady())
+                    command += " -ServerDirectory " + Argument(Path.Combine(Output, "linux"));
+                if (checksRuntime && WebBuildReady())
                     command += " -WebDirectory " + Argument(Path.Combine(Output, "web"));
                 if (action == "Plan" || action == "Start" || action == "PlanStop" || action == "Stop")
                     command += " -ApiCidr " + Argument(cidr.value);
-                if (action != "CheckAws" && action != "CheckTerraform" && action != "CheckDocker" && action != "Package")
+                if (action != "CheckAws" && action != "CheckTerraform" && action != "CheckDocker" && !checksRuntime)
                     command += " -Workers " + workers.value;
                 command += " -OutputDirectory " + Argument(Path.Combine(Output, "deployment"));
+                command = "$ProgressPreference = 'SilentlyContinue'; $ErrorActionPreference = 'Stop'; " +
+                    "try { " + command + "; exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
                 string executionPolicy = Application.platform == RuntimePlatform.WindowsEditor ? " -ExecutionPolicy RemoteSigned" : "";
                 var process = new Process
                 {
@@ -450,17 +675,60 @@ namespace AtlasNet.Editor
                 if (action == "Deploy" || action == "Status" || action == "Stop" || action == "Start") joinUrl = nativeAddress = null;
                 if (action == "CheckAws") { awsReady = false; ResetTerraform(); }
                 if (action == "CheckTerraform") ResetTerraform();
-                if (action == "ClusterStatus" || action == "Start" || action == "Stop") clusterReady = false;
-                if (action == "Plan" || action == "Start") canStart = false;
-                if (action == "PlanStop" || action == "Stop") canStop = false;
-                if (action == "PlanEdge" || action == "ApplyEdge" || action == "Start" || action == "Stop") canPublish = false;
-                if (action == "CheckDocker" || action == "Package") dockerReady = false;
-                if (action == "Package") SaveProgress("Packaged", false);
+                if (action == "Plan" || action == "PlanStop" || action == "PlanEdge")
+                {
+                    canStart = canStop = canPublish = false;
+                    clusterPlanSummary = null;
+                }
+                if (action == "ApplyEdge" || action == "Start" || action == "Stop") canPublish = false;
+                if (action == "CheckDocker") dockerReady = false;
+                if (checksRuntime) runtimeReady = false;
+                if (action == "Package") SetArtifactStale("Package", true);
                 Append("> " + action);
             }
             catch (Exception error) { result = "Failed"; failed = true; Append(error.Message); }
             Refresh();
         }
+
+        private string AwsSignInCommand()
+        {
+            string escapedQuote = Application.platform == RuntimePlatform.WindowsEditor ? "''" : "'\\''";
+            string profileArgument = string.IsNullOrWhiteSpace(profile.value)
+                ? "" : " --profile '" + profile.value.Replace("'", escapedQuote) + "'";
+            return "aws login" + profileArgument + " --region us-east-2 --remote";
+        }
+
+        private void SignInToAws()
+        {
+            try
+            {
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = FindPowerShell(),
+                    Arguments = "-NoProfile -NoExit -EncodedCommand " +
+                        Convert.ToBase64String(Encoding.Unicode.GetBytes(AwsBrowserSignInCommand(profile.value))),
+                    UseShellExecute = true
+                };
+                using var signIn = Process.Start(startInfo);
+                awsReady = false;
+                ResetTerraform();
+                result = "Finish AWS sign-in, then click Validate AWS.";
+                failed = false;
+                Append(result);
+            }
+            catch (Exception error)
+            {
+                result = "Could not open AWS sign-in. See Output.";
+                failed = true;
+                Append(error.Message);
+                Append("In PowerShell, run: " + AwsSignInCommand());
+            }
+            Refresh();
+        }
+
+        private static string AwsBrowserSignInCommand(string profileName) =>
+            "& aws login --region us-east-2" +
+            (string.IsNullOrWhiteSpace(profileName) ? "" : " --profile " + Argument(profileName));
 
         private static string FindPowerShell()
         {
@@ -499,6 +767,17 @@ namespace AtlasNet.Editor
                 if (line.StartsWith("Browser: https://", StringComparison.Ordinal)) joinUrl = line.Substring(9);
                 if (line.StartsWith("Native UDP: ", StringComparison.Ordinal)) nativeAddress = line.Substring(12);
                 Append(line);
+                if ((running == "Plan" || running == "PlanStop" || running == "PlanEdge") &&
+                    (line.StartsWith("Plan: ", StringComparison.Ordinal) || line.StartsWith("No changes.", StringComparison.Ordinal)))
+                    clusterPlanSummary = line;
+                if (running == "CheckAws" &&
+                    line.IndexOf("reauthenticate using 'aws login'", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (Application.platform == RuntimePlatform.WindowsEditor)
+                        Append("Click Sign in to AWS to open the browser sign-in flow.");
+                    Append("Manual sign-in command: " + AwsSignInCommand());
+                    Append("Finish sign-in, then click Validate AWS again.");
+                }
                 changed = true;
             }
             if (finished)
@@ -513,13 +792,21 @@ namespace AtlasNet.Editor
                     {
                         case "CheckAws": awsReady = true; break;
                         case "CheckTerraform": terraformReady = true; break;
-                        case "ClusterStatus":
-                        case "Start": clusterReady = true; break;
-                        case "Plan": canStart = true; break;
-                        case "PlanStop": canStop = true; break;
-                        case "PlanEdge": canPublish = true; break;
+                        case "Plan":
+                            canStart = true;
+                            EditorApplication.delayCall += ConfirmStartPlan;
+                            break;
+                        case "PlanStop":
+                            canStop = true;
+                            EditorApplication.delayCall += ConfirmStopPlan;
+                            break;
+                        case "PlanEdge":
+                            canPublish = true;
+                            EditorApplication.delayCall += ConfirmBrowserPlan;
+                            break;
                         case "CheckDocker": dockerReady = true; break;
-                        case "Package": dockerReady = true; SaveProgress("Packaged", true); break;
+                        case "CheckRuntime": runtimeReady = true; break;
+                        case "Package": dockerReady = runtimeReady = true; SetArtifactStale("Package", false); break;
                     }
                 }
                 else if (running == "Deploy" || running == "Status") joinUrl = nativeAddress = null;
@@ -537,23 +824,27 @@ namespace AtlasNet.Editor
             if (Transcript.Length > 65_536) Transcript.Remove(0, Transcript.Length - 65_536);
         }
 
-        private static bool WebBuildReady() => Progress("WebBuilt") && File.Exists(Path.Combine(Output, "web", "index.html"));
+        private static bool WebBuildReady() => ArtifactReady("Web", Path.Combine("web", "index.html"));
 
         private void Refresh()
         {
             if (log == null) return;
-            bool idle = operation == null;
-            bool serverReady = Progress("ServerBuilt") && File.Exists(Path.Combine(Output, "linux", "NativeSoccer.x86_64"));
+            bool idle = operation == null && cidrLookup == null;
+            bool serverReady = ArtifactReady("Server", Path.Combine("linux", "NativeSoccer.x86_64"));
             bool webReady = WebBuildReady();
-            bool packaged = Progress("Packaged") && File.Exists(Path.Combine(Output, "deployment", "release.json"));
+            bool packaged = ArtifactReady("Package", Path.Combine("deployment", "release.json"));
             inputs.SetEnabled(idle);
             SetStepAvailable(terraformStep, awsReady);
-            clusterManagement.SetEnabled(terraformReady);
-            SetStepAvailable(buildStep, awsReady && terraformReady);
-            SetStepAvailable(packageStep, awsReady && terraformReady && serverReady);
-            SetStepAvailable(clusterStep, awsReady && terraformReady && packaged);
-            SetStepAvailable(deployStep, awsReady && terraformReady && clusterReady && packaged);
-            applyClusterPlan.text = ClusterPlan().ready ? "Apply reviewed plan" : "Apply plan";
+            SetStepAvailable(buildStep, awsReady);
+            SetStepAvailable(packageStep, awsReady && serverReady);
+            bool infrastructureReady = awsReady && terraformReady;
+            SetStepAvailable(startStep, infrastructureReady);
+            SetStepAvailable(deployStep, infrastructureReady);
+            SetStepAvailable(teardownStep, infrastructureReady);
+            deployBuild.SetEnabled(packaged);
+            deployStatus.text = !awsReady ? "Validate AWS to enable deployment." :
+                !terraformReady ? "Validate Terraform to enable deployment." :
+                !packaged ? "Containerize your server for the selected build folder." : "";
             awsStatus.text = awsReady ? "AWS verified" : "";
             terraformStatus.text = terraformReady ? "Configuration valid" : "";
             bool linuxInstalled = HasLinuxServerSupport();
@@ -562,10 +853,11 @@ namespace AtlasNet.Editor
             linuxStatus.EnableInClassList("command-error", !linuxInstalled);
             containerize.SetEnabled(dockerReady);
             dockerStatus.text = dockerReady ? "Linux engine ready" : "Validate Docker";
+            runtimeStatus.text = runtimeReady ? "Runtime preflight passed" : "";
             buildStatus.text = serverReady && webReady ? "Server and Web ready" : serverReady ? "Server ready" : webReady ? "Web ready" : "";
             packageStatus.text = packaged ? (webReady ? "Server and Web packaged" : "Server packaged") : "";
-            clusterStatus.text = clusterReady ? "Cluster ready" : "";
-            commandStatus.text = idle ? result ?? "Ready" : "Running " + running;
+            commandStatus.text = cidrLookup != null ? "Looking up public IPv4..." :
+                idle ? result ?? "Ready" : "Running " + running;
             commandStatus.EnableInClassList("command-error", idle && failed);
             nativeConnection.SetValueWithoutNotify(nativeAddress ?? "");
             copyNative.SetEnabled(nativeAddress != null);
