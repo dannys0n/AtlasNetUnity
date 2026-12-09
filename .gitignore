@@ -104,3 +104,9 @@ crashlytics-build.properties
 
 # Unity Web Burst build output
 /Data/
+
+# Local M3 presentation and deployment files
+/Assets/M3/
+/Assets/M3.meta
+/Assets/Settings/Build Profiles/M3 *.asset
+/Assets/Settings/Build Profiles/M3 *.asset.meta
