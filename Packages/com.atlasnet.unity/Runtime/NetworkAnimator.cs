@@ -171,23 +171,24 @@ namespace AtlasNet
         private void Apply(NetReader reader, bool snapshot = false, bool initialize = false)
         {
             EnsureAnimator();
+            var parameters = animator.parameters;
             int count = reader.ReadUShort();
             for (int i = 0; i < count; i++)
             {
                 int hash = reader.ReadInt();
                 var type = (AnimatorControllerParameterType)reader.ReadByte();
                 bool known = false;
-                foreach (var parameter in animator.parameters)
+                foreach (var parameter in parameters)
                     if (parameter.nameHash == hash && parameter.type == type) known = true;
-                if (!known) throw new InvalidOperationException($"Animator parameter {hash}/{type} differs across prefabs");
+                // A replica can receive state before its visual controller is ready. Consume the payload regardless.
                 switch (type)
                 {
-                    case AnimatorControllerParameterType.Bool: animator.SetBool(hash, reader.ReadBool()); break;
-                    case AnimatorControllerParameterType.Int: animator.SetInteger(hash, reader.ReadInt()); break;
-                    case AnimatorControllerParameterType.Float: animator.SetFloat(hash, reader.ReadFloat()); break;
+                    case AnimatorControllerParameterType.Bool: { bool value = reader.ReadBool(); if (known) animator.SetBool(hash, value); break; }
+                    case AnimatorControllerParameterType.Int: { int value = reader.ReadInt(); if (known) animator.SetInteger(hash, value); break; }
+                    case AnimatorControllerParameterType.Float: { float value = reader.ReadFloat(); if (known) animator.SetFloat(hash, value); break; }
                     case AnimatorControllerParameterType.Trigger:
                         if (snapshot) throw new InvalidOperationException("A persistent animation snapshot cannot contain triggers.");
-                        animator.SetTrigger(hash);
+                        if (known) animator.SetTrigger(hash);
                         break;
                     default: throw new InvalidOperationException($"Unsupported Animator parameter type {type}");
                 }
@@ -198,7 +199,7 @@ namespace AtlasNet
                 int layer = reader.ReadByte();
                 int state = reader.ReadInt();
                 float time = reader.ReadFloat();
-                if (layer >= animator.layerCount) throw new InvalidOperationException("Animator layer count differs across prefabs");
+                if (layer >= animator.layerCount) continue;
                 if (state != 0 && (initialize || PresentState(layer).fullPathHash != state))
                     animator.Play(state, layer, time);
             }
