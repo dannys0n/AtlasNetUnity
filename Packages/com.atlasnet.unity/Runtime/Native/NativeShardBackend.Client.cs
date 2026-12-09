@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.IO;
 using System.Threading;
 using AtlasNet;
+using AtlasNet.Native;
 using UnityEngine;
 using NativeClient = AtlasNet.Native.AtlasNetNativeClient;
 using EntityId = AtlasNet.EntityId;
@@ -386,8 +387,10 @@ public partial class NativeShardBackend
             if (scaleInterestSupported && owner != LocalSession && !visibleScaleEntities.Contains(entity)) return;
             var position = reader.ReadVector3();
             var rotation = reader.ReadQuaternion();
+            if (!NativeReplicationSamples.TryReadSnapshotTick(reader.UnreadSpan, out var snapshotTick))
+                throw new IOException("Invalid replica snapshot.");
             using var snapshot = new NetReader(reader.ReadBytes());
-            uint sampleTick = reader.HasRemaining ? reader.ReadUInt() : instance;
+            uint sampleTick = snapshotTick ?? instance;
 
             if (!exists)
             {
@@ -422,11 +425,13 @@ public partial class NativeShardBackend
                 manager.DispatchBackendVariable(entity, behaviour, reader.ReadUShort(), reader.ReadBytes());
                 break;
             case TransformSignal:
+                if (!NativeReplicationSamples.TryReadTransformTick(reader.UnreadSpan, out var transformTick))
+                    throw new IOException("Invalid replica transform.");
                 byte flags = reader.ReadByte();
                 Vector3 position = reader.ReadVector3();
                 Quaternion rotation = reader.ReadQuaternion();
                 Vector3 scale = (flags & 4) != 0 ? reader.ReadVector3() : default;
-                uint poseTick = reader.HasRemaining ? reader.ReadUInt() : instance;
+                uint poseTick = transformTick ?? instance;
                 flags = AcceptPoseChannels(entity, behaviour, flags, poseTick);
                 if (flags != 0)
                     manager.DispatchBackendTransform(entity, behaviour, flags, position, rotation, scale, snapPose);
@@ -534,11 +539,8 @@ public partial class NativeShardBackend
         if (!stateSamples.TryGetValue(entity, out var streams))
             stateSamples.Add(entity, streams = new());
         var stream = (signal, behaviour, channel);
-        if (streams.TryGetValue(stream, out uint previous))
-        {
-            int difference = unchecked((int)(tick - previous));
-            if (difference < 0 || (difference == 0 && !allowSameTick)) return false;
-        }
+        if (streams.TryGetValue(stream, out uint previous) &&
+            !NativeReplicationSamples.IsNewer(tick, previous, allowSameTick)) return false;
         streams[stream] = tick;
         return true;
     }

@@ -54,7 +54,7 @@ internal sealed class NativeSoccerBackend : NativeShardBackend
         NetworkObject player = null;
         foreach (var obj in manager.SpawnedObjects)
         {
-            if (obj.IsOwner && obj.TryGetComponent<AtlasNet.Samples.Soccer.SoccerPlayer>(out _))
+            if (obj.IsOwner && obj.TryGetComponent(out SoccerPlayer owner) && !owner.SuppressRemoteContactProbe)
                 player = obj;
             if (obj.TryGetComponent(out AtlasNet.Samples.Soccer.SoccerBall candidate)) ball = candidate;
         }

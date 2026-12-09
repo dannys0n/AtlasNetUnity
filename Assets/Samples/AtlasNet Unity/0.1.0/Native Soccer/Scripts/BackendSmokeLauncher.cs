@@ -28,6 +28,7 @@ public sealed class BackendSmokeLauncher : MonoBehaviour
     private string address = "127.0.0.1";
 #if UNITY_WEBGL && !UNITY_EDITOR
     private string port = "5921";
+    private bool autoJoinBrowserPlayer;
 #else
     private string port = "5919";
 #endif
@@ -53,15 +54,18 @@ public sealed class BackendSmokeLauncher : MonoBehaviour
             overviewRotation = overviewCamera.transform.rotation;
         }
 #if UNITY_WEBGL && !UNITY_EDITOR
-        if (Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out Uri page))
+        if (Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out Uri page) &&
+            (page.Scheme == Uri.UriSchemeHttp || page.Scheme == Uri.UriSchemeHttps))
         {
             address = page.GetLeftPart(UriPartial.Authority);
+            autoJoinBrowserPlayer = useSharedSoccerCamera && !nativeScale;
             foreach (string option in page.Query.TrimStart('?').Split('&'))
             {
                 string[] pair = option.Split(new[] { '=' }, 2);
                 if (pair.Length != 2) continue;
                 if (pair[0] == "directJoinUrl") spectatorJoinUrl = Uri.UnescapeDataString(pair[1]);
                 if (pair[0] == "httpsJoinUrl") spectatorHttpsJoinUrl = Uri.UnescapeDataString(pair[1]);
+                if (pair[0] == "join" && pair[1] == "manual") autoJoinBrowserPlayer = false;
             }
             if (page.Scheme == "https")
             {
@@ -76,7 +80,9 @@ public sealed class BackendSmokeLauncher : MonoBehaviour
 
     private void Start()
     {
-#if !UNITY_WEBGL || UNITY_EDITOR
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if (autoJoinBrowserPlayer) StartSession(false);
+#else
         string[] args = Environment.GetCommandLineArgs();
         int joinUrl = Array.IndexOf(args, "-atlasnet-join-url");
         if (joinUrl >= 0 && joinUrl + 1 < args.Length)
@@ -216,7 +222,13 @@ public sealed class BackendSmokeLauncher : MonoBehaviour
                     spectator = new NativeSoccerSpectator(manager, overviewCamera, spectatorRegionMaterial, ResolveJoinUrl(), spectatorHttpsJoinUrl);
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
                     if (enableLoadClients)
-                        loadClients = new NativeSoccerLoadClients(address.Trim(), int.Parse(port), manager.TickRate, nativeScale);
+                    {
+                        float radius = AtlasNet.Samples.Soccer.SoccerBall.Radius;
+                        if (TryGetComponent(out AtlasNet.Samples.Soccer.SoccerSession soccer) && soccer.ballPrefab &&
+                            soccer.ballPrefab.TryGetComponent(out AtlasNet.Samples.Soccer.SoccerBall ball))
+                            radius = ball.ContactRadius;
+                        loadClients = new NativeSoccerLoadClients(address.Trim(), int.Parse(port), manager.TickRate, nativeScale, radius);
+                    }
 #endif
                 }
             }

@@ -6,37 +6,89 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using AtlasNet;
+using AtlasNet.Native;
 using AtlasNet.Samples.Soccer;
 using UnityEngine;
 using NativeClient = AtlasNet.Native.AtlasNetNativeClient;
 
-// Owns native connections on one background thread. Bots do not instantiate
-// Unity replicas, animators, scenes, or a separate process.
+// Each native connection stays with
+// its worker after admission and runs without a Unity replica or separate process.
 internal sealed class NativeSoccerLoadClients : IDisposable
 {
     private const int Limit = 200;
-    private readonly bool scaleMode;
+    private const int SoccerClientsPerWorker = 5;
     private const int ParallelJoins = 8;
+    private readonly bool scaleMode;
     private readonly string endpoint;
     private readonly double moveInterval;
-    private readonly Thread worker;
-    private volatile int target, connected, moving, failed;
+    private readonly object gate = new();
+    private readonly Stopwatch time = Stopwatch.StartNew();
+    private readonly int clientsPerWorker;
+    private readonly float ballRadius;
+    private readonly WorkerStatus[] workers;
+    private volatile int target;
+    private int workerCount, joinsInFlight, nextBot = -1;
+    private double nextJoin;
     private volatile bool stopping;
     private volatile bool patrol;
     private volatile string error;
     private string count = "1";
 
-    public NativeSoccerLoadClients(string host, int port, int tickRate, bool scaleMode = false)
+    public NativeSoccerLoadClients(string host, int port, int tickRate, bool scaleMode, float ballRadius)
     {
         this.scaleMode = scaleMode;
+        clientsPerWorker = scaleMode ? 10 : SoccerClientsPerWorker;
+        this.ballRadius = ballRadius;
+        workers = new WorkerStatus[(Limit + clientsPerWorker - 1) / clientsPerWorker];
         endpoint = $"{host}:{port}";
         moveInterval = 1d / tickRate;
-        worker = new Thread(Run) { IsBackground = true, Name = "AtlasNet Soccer load clients" };
-        worker.Start();
     }
 
-    public void SetTarget(int value) => target = Mathf.Clamp(value, 0, Limit);
-    public string Status => $"Load clients {connected}/{target}  |  Active {moving}  |  Failed {failed}";
+    public void SetTarget(int value)
+    {
+        lock (gate)
+        {
+            if (stopping) return;
+            target = Mathf.Clamp(value, 0, Limit);
+            int required = (target + clientsPerWorker - 1) / clientsPerWorker;
+            while (workerCount < required)
+            {
+                int index = workerCount++;
+                var status = new WorkerStatus();
+                workers[index] = status;
+                var thread = new Thread(() => Run(index, status))
+                {
+                    IsBackground = true,
+                    Name = $"AtlasNet load clients {index + 1}"
+                };
+                thread.Start();
+            }
+            Monitor.PulseAll(gate);
+        }
+    }
+
+    public string Status
+    {
+        get
+        {
+            int connected = 0, active = 0, failed = 0;
+            foreach (var worker in workers)
+            {
+                if (worker == null) break;
+                connected += worker.Connected;
+                active += worker.Active;
+                failed += worker.Failed;
+            }
+            return $"Load clients {connected}/{target}  |  Active {active}  |  Failed {failed}";
+        }
+    }
+
+    private sealed class WorkerStatus
+    {
+        public volatile int Connected;
+        public volatile int Active;
+        public volatile int Failed;
+    }
 
     public void DrawControls(bool isConnected)
     {
@@ -63,21 +115,29 @@ internal sealed class NativeSoccerLoadClients : IDisposable
         if (!string.IsNullOrEmpty(error)) GUILayout.Label(error);
     }
 
-    private void Run()
+    private int WorkerTarget(int index) => Math.Clamp(target - index * clientsPerWorker, 0, clientsPerWorker);
+
+    private void Run(int index, WorkerStatus status)
     {
-        var bots = new List<Bot>();
+        var bots = new List<Bot>(clientsPerWorker);
         var buffer = new byte[65536];
-        var time = Stopwatch.StartNew();
         var random = new System.Random();
         var joins = new List<Task<NativeClient.Handle>>();
-        double nextJoin = 0;
-        int nextBot = 0;
         try
         {
             while (!stopping)
             {
+                if (bots.Count == 0 && joins.Count == 0)
+                {
+                    lock (gate)
+                    {
+                        while (!stopping && WorkerTarget(index) == 0) Monitor.Wait(gate);
+                    }
+                    if (stopping) break;
+                }
+
                 double now = time.Elapsed.TotalSeconds;
-                int desired = target;
+                int desired = WorkerTarget(index);
                 int active = 0;
                 bool usePatrol = patrol;
                 for (int i = bots.Count - 1; i >= 0; --i)
@@ -91,8 +151,8 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                     }
                     if (bot.IsActive(usePatrol)) active++;
                 }
-                connected = bots.Count;
-                moving = active;
+                status.Connected = bots.Count;
+                status.Active = active;
                 for (int i = joins.Count - 1; i >= 0; --i)
                 {
                     if (!joins[i].IsCompleted) continue;
@@ -100,19 +160,15 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                     joins.RemoveAt(i);
                     if (handle == null)
                     {
-                        failed++;
-                        nextJoin = now + .18;
+                        status.Failed++;
                     }
-                    else if (bots.Count < desired && !stopping)
-                        bots.Add(new Bot(handle, now, .5f + (float)random.NextDouble() * .5f, scaleMode, nextBot++, moveInterval));
+                    else if (bots.Count < WorkerTarget(index) && !stopping)
+                        bots.Add(new Bot(handle, now, .5f + (float)random.NextDouble() * .5f, scaleMode,
+                            Interlocked.Increment(ref nextBot), moveInterval, ballRadius));
                     else handle.Dispose();
                 }
-                while (!stopping && bots.Count + joins.Count < desired &&
-                    joins.Count < (scaleMode ? ParallelJoins : 1) && now >= nextJoin)
-                {
+                while (bots.Count + joins.Count < WorkerTarget(index) && TryReserveJoin())
                     joins.Add(Task.Run(Connect));
-                    if (!scaleMode) nextJoin = now + .18;
-                }
                 Thread.Sleep(4);
             }
         }
@@ -120,27 +176,66 @@ internal sealed class NativeSoccerLoadClients : IDisposable
         finally
         {
             foreach (var bot in bots) bot.Dispose();
-            connected = moving = 0;
+            status.Connected = status.Active = 0;
             foreach (var join in joins)
                 _ = join.ContinueWith(task => task.Result?.Dispose(), TaskScheduler.Default);
+        }
+    }
+
+    private bool TryReserveJoin()
+    {
+        lock (gate)
+        {
+            double now = time.Elapsed.TotalSeconds;
+            if (stopping || now < nextJoin || joinsInFlight >= (scaleMode ? ParallelJoins : 1))
+                return false;
+            joinsInFlight++;
+            if (!scaleMode) nextJoin = now + .18;
+            return true;
         }
     }
 
     private NativeClient.Handle Connect()
     {
         NativeClient.Handle handle = null;
+        bool admitted = false;
         try
         {
             handle = NativeClient.anu_create();
-            if (!handle.IsInvalid && NativeClient.anu_connect(handle, endpoint, Array.Empty<byte>(), 0) == NativeClient.Result.Ok)
-                return handle;
+            admitted = !handle.IsInvalid &&
+                NativeClient.anu_connect(handle, endpoint, Array.Empty<byte>(), 0) == NativeClient.Result.Ok;
+            return admitted ? handle : null;
         }
-        catch (Exception exception) { error = exception.Message; }
-        handle?.Dispose();
-        return null;
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            return null;
+        }
+        finally
+        {
+            try
+            {
+                if (!admitted) handle?.Dispose();
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    joinsInFlight--;
+                    if (!admitted) nextJoin = Math.Max(nextJoin, time.Elapsed.TotalSeconds + .18);
+                }
+            }
+        }
     }
 
-    public void Dispose() => stopping = true;
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            stopping = true;
+            Monitor.PulseAll(gate);
+        }
+    }
 
     private sealed class Bot : IDisposable
     {
@@ -158,13 +253,15 @@ internal sealed class NativeSoccerLoadClients : IDisposable
         private bool readySent;
         private ulong nextSequence;
         private readonly double moveInterval;
+        private readonly float ballRadius;
+        private bool clearingAirborneBall;
         private double nextMove, nextContact, movementHeartbeat;
         private double lastOwnTransform = double.NegativeInfinity;
         private double lastOwnState = double.NegativeInfinity;
         private Vector2 lastMovement;
         private uint ownEpoch, ownInstance, ballEpoch, ballInstance;
 
-        public Bot(NativeClient.Handle handle, double now, float speed, bool scaleMode, int ordinal, double moveInterval)
+        public Bot(NativeClient.Handle handle, double now, float speed, bool scaleMode, int ordinal, double moveInterval, float ballRadius)
         {
             this.handle = handle;
             this.speed = speed;
@@ -172,6 +269,7 @@ internal sealed class NativeSoccerLoadClients : IDisposable
             joinedAt = now;
             patrolPhase = ordinal * 2.39996323f;
             this.moveInterval = moveInterval;
+            this.ballRadius = ballRadius;
             nextMove = now + moveInterval * (ordinal * .61803398875 % 1);
             scaleOrigin = new Vector3(Mathf.Lerp(-14, 14, (ordinal % 15) / 14f), 1,
                 Mathf.Lerp(-11, 11, (ordinal / 15 % 14) / 13f));
@@ -185,13 +283,16 @@ internal sealed class NativeSoccerLoadClients : IDisposable
             double now = time.Elapsed.TotalSeconds;
             // Consume the current receive batch before deciding where to move.
             // Do not turn a receive backlog into a replay of old steering inputs.
-            for (int i = 0; i < 192; i++)
+            // Five Soccer clients can each drain for 4 ms within a 30 Hz period.
+            double receiveDeadline = now + (scaleMode ? .002 : .004);
+            int receiveLimit = scaleMode ? 192 : 512;
+            for (int i = 0; i < receiveLimit; i++)
             {
                 var result = NativeClient.anu_receive(handle, buffer, (uint)buffer.Length, out uint size);
                 if (result == NativeClient.Result.Empty) break;
                 if (result != NativeClient.Result.Ok) return false;
                 ReadSignal(buffer, size, now);
-                if (time.Elapsed.TotalSeconds - now >= .002) break;
+                if (time.Elapsed.TotalSeconds >= receiveDeadline) break;
             }
             if (IsActive(patrol) && !SendDueInput(time.Elapsed.TotalSeconds, patrol)) return false;
             if (!readySent && ownEntity != 0)
@@ -214,12 +315,14 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                 pose.Write(ScaleMotion.Evaluate(scaleOrigin, (float)(now - joinedAt) * 3f));
                 return Send(NativeShardBackend.ScalePoseMethod, pose, NetworkDelivery.UnreliableSequenced);
             }
+            clearingAirborneBall = !patrol && NativeSoccerLoadDriver.ShouldClearAirborneBall(
+                position, ballPosition, ballRadius, clearingAirborneBall);
             if (now >= nextMove)
             {
                 AdvanceMoveDeadline(now);
-                Vector2 direction = patrol
-                    ? PatrolDirection(now)
-                    : NativeSoccerLoadDriver.Steer(position, ballPosition, team == 0 ? 52 : -52);
+                float attackingGoalX = team == 0 ? 52 : -52;
+                Vector2 direction = patrol ? PatrolDirection(now) : NativeSoccerLoadDriver.Steer(
+                    position, ballPosition, attackingGoalX, ballRadius, clearingAirborneBall);
                 Vector2 movement = direction * speed;
                 if (now >= movementHeartbeat || (movement - lastMovement).sqrMagnitude >= .000625f)
                 {
@@ -231,7 +334,7 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                     movementHeartbeat = now + .08;
                 }
             }
-            if (!patrol && now >= nextContact && (position - ballPosition).sqrMagnitude < 25)
+            if (!patrol && !clearingAirborneBall && now >= nextContact && (position - ballPosition).sqrMagnitude < 25)
             {
                 nextContact = now + .1;
                 using var writer = new NetWriter();
@@ -272,7 +375,12 @@ internal sealed class NativeSoccerLoadClients : IDisposable
             {
                 ulong removed = BitConverter.ToUInt64(buffer, content);
                 if (removed == ownEntity) { ownEntity = 0; hasPosition = false; }
-                if (removed == ball) { ball = 0; ballEpoch = ballInstance = 0; }
+                if (removed == ball)
+                {
+                    ball = 0;
+                    ballEpoch = ballInstance = 0;
+                    clearingAirborneBall = false;
+                }
                 return;
             }
             if (signal == NativeShardBackend.SessionSignal && size >= content + 18)
@@ -283,6 +391,7 @@ internal sealed class NativeSoccerLoadClients : IDisposable
             }
             if (signal == NativeShardBackend.SnapshotSignal && size > entityHeader + 1)
             {
+                ulong entity = BitConverter.ToUInt64(buffer, content);
                 // Only the unowned ball is a world replica in Native Soccer.
                 // Unity writes the prefab key as a seven-bit encoded string.
                 int offset = entityHeader;
@@ -296,19 +405,25 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                     shift += 7;
                 } while ((next & 128) != 0);
                 offset += nameLength;
-                if (offset + 20 > size) return;
-                ulong entity = BitConverter.ToUInt64(buffer, content);
+                // Skip the owner and root pose before reading the shared snapshot format.
+                int snapshotOffset = offset + sizeof(ulong) + 7 * sizeof(float);
+                if (snapshotOffset > size) return;
                 ulong owner = BitConverter.ToUInt64(buffer, offset);
+                if (owner != 0 && entity != ownEntity) return;
+                if (!NativeReplicationSamples.TryReadSnapshotTick(buffer.AsSpan(snapshotOffset, (int)size - snapshotOffset), out var tick))
+                    return;
                 uint epoch = BitConverter.ToUInt32(buffer, content + 16);
                 if (owner == 0 && (ball != entity || epoch >= ballEpoch))
                 {
                     if (ball != entity || epoch != ballEpoch)
                     {
+                        if (ball != entity) clearingAirborneBall = false;
                         ball = entity;
                         ballEpoch = epoch;
                         ballInstance = 0;
                     }
-                    if (ballInstance == 0) ballPosition = ReadPosition(buffer, offset + 8);
+                    if (tick.HasValue ? AcceptState(epoch, tick.Value, ref ballEpoch, ref ballInstance) : ballInstance == 0)
+                        ballPosition = ReadPosition(buffer, offset + 8);
                 }
                 else if (entity == ownEntity && epoch >= ownEpoch)
                 {
@@ -318,7 +433,8 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                         ownInstance = 0;
                         lastOwnTransform = double.NegativeInfinity;
                     }
-                    if (now - lastOwnTransform > .25) position = ReadPosition(buffer, offset + 8);
+                    if (tick.HasValue ? AcceptState(epoch, tick.Value, ref ownEpoch, ref ownInstance) : now - lastOwnTransform > .25)
+                        position = ReadPosition(buffer, offset + 8);
                     hasPosition = true;
                     lastOwnState = now;
                 }
@@ -327,8 +443,12 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                 (buffer[entityHeader + 1] & 1) != 0)
             {
                 ulong entity = BitConverter.ToUInt64(buffer, content);
+                if (entity != ownEntity && entity != ball) return;
                 uint epoch = BitConverter.ToUInt32(buffer, content + 16);
-                uint instance = BitConverter.ToUInt32(buffer, signalHeader + 4);
+                int transformOffset = entityHeader + 1;
+                if (!NativeReplicationSamples.TryReadTransformTick(buffer.AsSpan(transformOffset, (int)size - transformOffset), out var tick))
+                    return;
+                uint instance = tick ?? BitConverter.ToUInt32(buffer, signalHeader + 4);
                 if (entity == ownEntity && AcceptState(epoch, instance, ref ownEpoch, ref ownInstance))
                 {
                     position = ReadPosition(buffer, entityHeader + 2);
@@ -347,7 +467,7 @@ internal sealed class NativeSoccerLoadClients : IDisposable
         private static bool AcceptState(uint epoch, uint instance, ref uint previousEpoch, ref uint previousInstance)
         {
             if (epoch < previousEpoch ||
-                (epoch == previousEpoch && previousInstance != 0 && unchecked((int)(instance - previousInstance)) <= 0))
+                (epoch == previousEpoch && previousInstance != 0 && !NativeReplicationSamples.IsNewer(instance, previousInstance)))
                 return false;
             previousEpoch = epoch;
             previousInstance = instance;
@@ -371,6 +491,7 @@ internal sealed class NativeSoccerLoadDriver
     private SoccerPlayer player;
     private SoccerBall ball;
     private Vector2 movement;
+    private bool clearingAirborneBall;
     private double nextDecision;
     private double quitAt;
     private bool connected;
@@ -417,14 +538,38 @@ internal sealed class NativeSoccerLoadDriver
             }
         }
 
-        movement = !player || !player.IsSpawned || !ball || !ball.IsSpawned
-            ? Vector2.zero : Steer(player.transform.position, ball.transform.position, player.AttackingGoal.x) * speedMultiplier;
+        if (!player || !player.IsSpawned || !ball || !ball.IsSpawned)
+        {
+            movement = Vector2.zero;
+            clearingAirborneBall = false;
+            if (player) player.SuppressRemoteContactProbe = false;
+            return;
+        }
+
+        Vector3 playerPosition = player.transform.position;
+        Vector3 ballPosition = ball.transform.position;
+        float ballRadius = ball.ContactRadius;
+        clearingAirborneBall = ShouldClearAirborneBall(playerPosition, ballPosition, ballRadius, clearingAirborneBall);
+        player.SuppressRemoteContactProbe = clearingAirborneBall;
+        movement = Steer(playerPosition, ballPosition, player.AttackingGoal.x, ballRadius, clearingAirborneBall) * speedMultiplier;
     }
 
-    internal static Vector2 Steer(Vector3 playerPosition, Vector3 ballPosition, float attackingGoalX)
+    internal static bool ShouldClearAirborneBall(Vector3 playerPosition, Vector3 ballPosition, float ballRadius, bool clearing)
+    {
+        // The native Soccer player capsule reaches 2.1 units above its root.
+        // An oversized ball's center can sit above that even on the ground.
+        const float headHeight = 2.1f;
+        float height = ballPosition.y - playerPosition.y;
+        return clearing ? height > ballRadius + .2f : height >= Mathf.Max(headHeight, ballRadius + .6f);
+    }
+
+    internal static Vector2 Steer(Vector3 playerPosition, Vector3 ballPosition, float attackingGoalX,
+        float ballRadius, bool clearingAirborneBall)
     {
         Vector3 offset = playerPosition - ballPosition;
         Vector2 relative = new(offset.x, offset.z);
+        if (clearingAirborneBall)
+            return ClearLandingArea(relative, ballPosition, ballRadius, attackingGoalX);
         Vector3 escape = SoccerBall.BoundaryEscape(ballPosition, 3.4f);
         if (escape != Vector3.zero)
         {
@@ -447,5 +592,26 @@ internal sealed class NativeSoccerLoadDriver
             target = behindBall + side * (lateral >= 0 ? 3.8f : -3.8f);
         return (target - relative).normalized;
     }
+
+    private static Vector2 ClearLandingArea(Vector2 relative, Vector3 ballPosition, float ballRadius, float attackingGoalX)
+    {
+        float clearance = ballRadius + 2.25f;
+        Vector2 ball = new(ballPosition.x, ballPosition.z);
+        Vector2 away = relative.sqrMagnitude > .001f ? relative.normalized : new Vector2(-Mathf.Sign(attackingGoalX), 0f);
+        Vector2 target = KeepOnPitch(ball + away * clearance);
+        if ((target - ball).sqrMagnitude < clearance * clearance - .1f)
+        {
+            // At a wall or corner, leave enough room on the playable side.
+            Vector3 inward = SoccerBall.BoundaryEscape(ballPosition, clearance + 1f);
+            if (inward != Vector3.zero)
+                target = KeepOnPitch(ball + new Vector2(inward.x, inward.z) * clearance);
+        }
+        Vector2 toWaitingPosition = target - ball - relative;
+        return toWaitingPosition.sqrMagnitude < .0625f ? Vector2.zero : Vector2.ClampMagnitude(toWaitingPosition, 1f);
+    }
+
+    private static Vector2 KeepOnPitch(Vector2 point) => new(
+        Mathf.Clamp(point.x, -SoccerBall.GoalLineX + 1f, SoccerBall.GoalLineX - 1f),
+        Mathf.Clamp(point.y, -SoccerBall.FieldHalfWidth + 1f, SoccerBall.FieldHalfWidth - 1f));
 }
 #endif

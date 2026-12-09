@@ -120,6 +120,8 @@ namespace AtlasNet.Samples.Soccer
             if (predictedMotor || ownerSimulation || !HasAuthority || !float.IsFinite(input.x) || !float.IsFinite(input.y)) return;
             MoveInput = allowMovement ? Vector2.ClampMagnitude(input, 1) : Vector2.zero; inputReceived = Time.unscaledTime;
         }
+        internal bool SuppressRemoteContactProbe { get; set; }
+
         public void RequestWave()
         {
             if (!IsSpawned || !IsOwner || wave.IsBusy) return;

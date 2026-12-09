@@ -52,8 +52,11 @@ namespace AtlasNet
     {
         private readonly MemoryStream stream;
         private readonly BinaryReader reader;
+        private readonly byte[] data;
+        internal ReadOnlySpan<byte> UnreadSpan => data.AsSpan(Position);
         public NetReader(byte[] data)
         {
+            this.data = data;
             stream = new MemoryStream(data, false);
             reader = new BinaryReader(stream);
         }
