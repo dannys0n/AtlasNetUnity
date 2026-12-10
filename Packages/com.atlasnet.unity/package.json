@@ -1,7 +1,7 @@
 {
   "name": "com.atlasnet.unity",
   "displayName": "AtlasNet Unity",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "unity": "6000.0",
   "description": "Unity networking for AtlasNet shards with an in-editor loopback mode.",
   "author": {
@@ -10,47 +10,48 @@
   "dependencies": {
     "com.unity.nuget.mono-cecil": "1.11.6",
     "com.unity.transport": "6.6.0",
-    "com.unity.nuget.newtonsoft-json": "3.2.2"
+    "com.unity.nuget.newtonsoft-json": "3.2.2",
+    "com.unity.ugui": "2.0.0"
   },
   "samples": [
     {
       "displayName": "00 Shared",
-      "description": "Import this first. Shared scripts, prefabs, masked-wave animations, URP materials required by the samples.",
+      "description": "Shared scripts, prefabs, masked-wave animations, URP materials required by the samples.",
       "path": "Samples~/Shared"
     },
     {
       "displayName": "01 Client Authority",
-      "description": "Start here after importing 00 Shared. Try owner-written movement with Editor Loopback.",
+      "description": "Try owner-written movement with Editor Loopback.",
       "path": "Samples~/ClientAuthority"
     },
     {
       "displayName": "03 ServerAuthority",
-      "description": "Requires 00 Shared. Server-simulated movement, owner input, and replicated state.",
+      "description": "Server-simulated movement, owner input, and replicated state.",
       "path": "Samples~/ServerAuthority"
     },
     {
       "displayName": "04 Physics",
-      "description": "Requires 00 Shared. Server-authoritative rigidbodies, replicated poses, and applied impulses.",
+      "description": "Server-authoritative rigidbodies, replicated poses, and applied impulses.",
       "path": "Samples~/Physics"
     },
     {
       "displayName": "05 InterestAndScale",
-      "description": "Requires 00 Shared. Adjustable entity count, and movement across the field.",
+      "description": "Adjustable entity count, and movement across the field.",
       "path": "Samples~/InterestAndScale"
     },
     {
       "displayName": "06 AnimatorSync",
-      "description": "Requires 00 Shared. Stationary owner-colored avatars with a large Wave button, masked network Animator triggers, and late-join state.",
+      "description": "Stationary owner-colored avatars with a large Wave button, masked network Animator triggers, and late-join state.",
       "path": "Samples~/AnimatorSync"
     },
     {
       "displayName": "09 Client Prediction",
-      "description": "Requires 00 Shared and URP. Try the built-in predicted character controller and a custom dash motor.",
+      "description": "Requires URP. Try the built-in predicted character controller and a custom dash motor.",
       "path": "Samples~/ClientPrediction"
     },
     {
       "displayName": "Native Soccer",
-      "description": "Requires 00 Shared, URP, Unity UI, TMP Essential Resources, and an AtlasNet backend running the same Soccer scene.",
+      "description": "Requires URP, TMP Essential Resources, and an AtlasNet backend running the same Soccer scene.",
       "path": "Samples~/NativeSoccer"
     }
   ]

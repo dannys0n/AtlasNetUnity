@@ -1,6 +1,6 @@
 # Get started with AtlasNet Unity
 
-Install `com.atlasnet.unity` from the package Git URL in the repository README. Import **00 Shared** before importing the gameplay samples.
+Install `com.atlasnet.unity` from the package Git URL in the repository README. Unity installs the bundled gameplay samples automatically under `Assets/Samples/AtlasNet Unity/`. Existing sample folders are preserved.
 
 ## Run locally in Play Mode
 
@@ -57,6 +57,6 @@ The IL post-processor currently supports instance `void` RPC methods on non-gene
 
 ## Deploy Native Soccer to AWS
 
-Import **00 Shared** and **Native Soccer** in Unity Package Manager, then open the AtlasNet Deployment window. The package supplies Soccer build-profile templates, Docker recipes, and Terraform configuration. On the first Terraform action the window copies missing configuration files into the project's `.atlasnet-deployment/terraform` directory. Existing local configuration and state stay in place.
+After the bundled samples finish installing, open the AtlasNet Deployment window. The package supplies Soccer build-profile templates, Docker recipes, and Terraform configuration. On the first Terraform action the window copies missing configuration files into the project's `.atlasnet-deployment/terraform` directory. Existing local configuration and state stay in place.
 
 Install the Unity build modules you need, AWS CLI, Terraform, kubectl, and Docker. Sign in with an AWS CLI profile and select the directory containing the AtlasNet Linux x64 runtime binaries. Build the Linux server, optionally build the Web client, then follow the deployment window through validation, cluster creation, and deployment. The native server binaries and AWS credentials are supplied separately.
