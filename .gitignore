@@ -110,3 +110,8 @@ crashlytics-build.properties
 /Assets/M3.meta
 /Assets/Settings/Build Profiles/M3 *.asset
 /Assets/Settings/Build Profiles/M3 *.asset.meta
+
+# Local AtlasNet deployment state and generated Soccer profiles
+/.atlasnet-deployment/
+/Assets/AtlasNet Deployment Profiles/
+/Assets/AtlasNet Deployment Profiles.meta

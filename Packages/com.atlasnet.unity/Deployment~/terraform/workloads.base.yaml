@@ -1,0 +1,212 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: atlasnet-soccer
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: atlasnet-config
+  namespace: atlasnet-soccer
+data:
+  controller.yaml: |
+    node:
+      capabilities: [Database, ControllerEligible, ClientIngress]
+      network:
+        cluster_port: 42000
+        handshake_port: 42001
+      valkey:
+        uri: tcp://127.0.0.1:6379
+      modules:
+        - /opt/atlasnet/AtlasNetUnityShard.so
+        - /opt/atlasnet/AtlasNetSteamNetSock.so
+      ingress-listeners:
+        - transport: SteamNetSock
+          port: 5919
+          admission: Unity
+          spawn: Static(UnityShard,0:0:0)
+        - transport: UnityWebSocketBridge
+          port: 5920
+          admission: Unity
+          spawn: Static(UnityShard,0:0:0)
+  cluster.yaml: |
+    cluster:
+      controller:
+        heuristic: atlasnet.kmeans2d
+        shards:
+          desired_count: 4
+      region_transfer:
+        hysteresis_distance: 1
+  worker.yaml: |
+    node:
+      capabilities: [Shard]
+      spatial_processor: avx2
+      bootstrap:
+        endpoints: ["atlasnet-controller:42001"]
+      network:
+        cluster_port: 42000
+        handshake_port: 42001
+      modules:
+        - /opt/atlasnet/AtlasNetUnityShard.so
+        - /opt/atlasnet/AtlasNetSteamNetSock.so
+      shards:
+        max_count: 1
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlasnet-controller
+  namespace: atlasnet-soccer
+spec:
+  clusterIP: None
+  selector:
+    app: atlasnet-controller
+  ports:
+    - {name: cluster, port: 42000, protocol: UDP}
+    - {name: bootstrap, port: 42001, protocol: UDP}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: soccer-join
+  namespace: atlasnet-soccer
+spec:
+  type: NodePort
+  selector:
+    app: atlasnet-controller
+  ports:
+    # browser-only:start
+    - {name: websocket, port: 5921, nodePort: 30592, protocol: TCP}
+    # browser-only:end
+    - {name: native, port: 5919, nodePort: 30591, protocol: UDP}
+    - {name: controller-health, port: 5920, nodePort: 30590, protocol: TCP}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atlasnet-controller
+  namespace: atlasnet-soccer
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {app: atlasnet-controller}
+  template:
+    metadata:
+      labels: {app: atlasnet-controller}
+    spec:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: ""
+      tolerations:
+        - {key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule}
+      initContainers:
+        - name: valkey
+          image: valkey/valkey:9.0
+          restartPolicy: Always
+          args: ["valkey-server", "--bind", "127.0.0.1", "--save", "", "--appendonly", "no"]
+          startupProbe:
+            exec:
+              command: ["valkey-cli", "ping"]
+            periodSeconds: 1
+            failureThreshold: 15
+      containers:
+        - name: atlasnet
+          image: atlasnet-soccer-kind:local
+          imagePullPolicy: Never
+          args: ["--node-config", "/config/controller.yaml", "--cluster-config", "/config/cluster.yaml"]
+          readinessProbe:
+            tcpSocket: {port: 5920}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+        # browser-only:start
+        - name: websocket
+          image: atlasnet-soccer-websocket-kind:local
+          imagePullPolicy: Never
+          args: ["0.0.0.0:5921", "127.0.0.1:5920"]
+        - name: web
+          image: atlasnet-soccer-web-kind:local
+          imagePullPolicy: Never
+          readinessProbe:
+            httpGet: {path: /, port: 8094}
+        # browser-only:end
+      volumes:
+        - name: config
+          configMap: {name: atlasnet-config}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atlasnet-worker
+  namespace: atlasnet-soccer
+spec:
+  replicas: 4
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  selector:
+    matchLabels: {app: atlasnet-worker}
+  template:
+    metadata:
+      labels: {app: atlasnet-worker}
+    spec:
+      nodeSelector:
+        atlasnet-role: shard-worker
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app: atlasnet-worker}
+              topologyKey: kubernetes.io/hostname
+      initContainers:
+        - name: wait-for-controller
+          image: busybox:1.37
+          command: ["sh", "-c", "until nslookup atlasnet-controller.atlasnet-soccer.svc.cluster.local; do sleep 2; done"]
+      containers:
+        - name: atlasnet
+          image: atlasnet-soccer-kind:local
+          imagePullPolicy: Never
+          args: ["--node-config", "/config/worker.yaml"]
+          env:
+            - {name: ATLASNET_SOCCER_MATCH_CLAIM, value: /claims/ball}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: claims, mountPath: /claims}
+      volumes:
+        - name: config
+          configMap: {name: atlasnet-config}
+        - name: claims
+          hostPath: {path: /atlasnet-claims, type: Directory}
+# browser-only:start
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: soccer-web
+  namespace: atlasnet-soccer
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: soccer-web}
+  template:
+    metadata:
+      labels: {app: soccer-web}
+    spec:
+      containers:
+        - name: web
+          image: atlasnet-soccer-qr-web:local
+          readinessProbe:
+            httpGet: {path: /, port: 8094}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: soccer-web
+  namespace: atlasnet-soccer
+spec:
+  type: NodePort
+  selector:
+    app: soccer-web
+  ports:
+    - {name: web, port: 8094, nodePort: 30094, protocol: TCP}
+# browser-only:end

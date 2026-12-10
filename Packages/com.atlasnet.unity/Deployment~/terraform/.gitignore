@@ -1,0 +1,9 @@
+.terraform/
+.terraform.tfstate.lock.info
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.generated.yaml
+*.log
+
+.atlasnet-development/

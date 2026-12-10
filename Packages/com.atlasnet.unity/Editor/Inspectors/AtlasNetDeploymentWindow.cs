@@ -21,6 +21,12 @@ namespace AtlasNet.Editor
     {
         private static readonly string Project = Path.GetDirectoryName(Application.dataPath);
         private const string DefaultBuildFolder = "AtlasNet Development";
+        private const string GeneratedProfileDirectory = "Assets/AtlasNet Deployment Profiles";
+        private const string SoccerSceneGuid = "56784a14936941a49b1d5654b6209b7b";
+        private static string BundledDeployment => Path.Combine(
+            UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.atlasnet.unity").resolvedPath,
+            "Deployment~");
+        private static string LocalTerraform => Path.Combine(Project, ".atlasnet-deployment", "terraform");
         private static readonly string Preferences = "AtlasNet.Eks." + Project + ".";
         private static string BuildFolderName => EditorPrefs.GetString(Preferences + "BuildFolderName", DefaultBuildFolder);
         private static string BuildRelativePath => Path.Combine("Builds", BuildFolderName);
@@ -94,8 +100,8 @@ namespace AtlasNet.Editor
             scroll.Add(inputs);
             var setup = Step("1. Connect to AWS");
             var sibling = Path.GetFullPath(Path.Combine(Project, "..", "AtlasNet", "integrations", "UnityNative", "terraform"));
-            integration = Folder(setup, "Integration tools", "Integration", Directory.Exists(sibling) ? sibling : "");
-            profile = Text(setup, "AWS CLI profile", "Profile", "atlasnet-dev");
+            integration = Folder(setup, "Integration tools", "Integration", Path.Combine(BundledDeployment, "terraform"));
+            profile = Text(setup, "AWS CLI profile", "Profile", "default");
             var setupActions = Row(setup);
             if (Application.platform == RuntimePlatform.WindowsEditor)
                 ActionButton(setupActions, "Sign in to AWS", SignInToAws);
@@ -198,7 +204,7 @@ namespace AtlasNet.Editor
             packageStatus = StepStatus(packageActions);
 
             terraformStep = Step("4. Validate Terraform");
-            terraform = Folder(terraformStep, "Terraform configuration", "Terraform", integration.value);
+            terraform = Folder(terraformStep, "Terraform configuration", "Terraform", LocalTerraform);
             var terraformActions = Row(terraformStep);
             ActionButton(terraformActions, "Validate Terraform", () => Run("CheckTerraform"));
             terraformStatus = StepStatus(terraformActions);
@@ -507,15 +513,51 @@ namespace AtlasNet.Editor
         private static ObjectField Profile(VisualElement parent, string label, string key, string fallback)
         {
             string defaultPath = "Assets/Settings/Build Profiles/" + fallback + ".asset";
+            string selectedPath = EditorPrefs.GetString(Preferences + key, defaultPath);
+            var selected = AssetDatabase.LoadAssetAtPath<BuildProfile>(selectedPath);
+            if (!selected) selected = LoadBundledSoccerProfile(fallback);
             var field = new ObjectField(label)
             {
                 objectType = typeof(BuildProfile),
                 allowSceneObjects = false,
-                value = AssetDatabase.LoadAssetAtPath<BuildProfile>(EditorPrefs.GetString(Preferences + key, defaultPath))
+                value = selected
             };
             field.RegisterValueChangedCallback(e => EditorPrefs.SetString(Preferences + key, AssetDatabase.GetAssetPath(e.newValue)));
             parent.Add(field);
             return field;
+        }
+
+        private static BuildProfile LoadBundledSoccerProfile(string name)
+        {
+            string scene = AssetDatabase.GUIDToAssetPath(SoccerSceneGuid);
+            if (string.IsNullOrEmpty(scene) || !scene.StartsWith("Assets/", StringComparison.Ordinal))
+                return null;
+
+            string path = GeneratedProfileDirectory + "/" + name + ".asset";
+            string destination = Path.Combine(Project, path);
+            if (!File.Exists(destination))
+            {
+                string template = Path.Combine(BundledDeployment, "profiles", name + ".asset");
+                string profile = File.ReadAllText(template);
+                profile = System.Text.RegularExpressions.Regex.Replace(profile,
+                    @"(?m)(^    m_path: )[^
+]+", match => match.Groups[1].Value + scene);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination));
+                File.WriteAllText(destination, profile);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            }
+            return AssetDatabase.LoadAssetAtPath<BuildProfile>(path);
+        }
+
+        private static void SeedLocalTerraform()
+        {
+            string source = Path.Combine(BundledDeployment, "terraform");
+            foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+            {
+                string target = Path.Combine(LocalTerraform, Path.GetRelativePath(source, file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target));
+                if (!File.Exists(target)) File.Copy(file, target);
+            }
         }
 
         private static bool HasLinuxServerSupport()
@@ -617,14 +659,17 @@ namespace AtlasNet.Editor
             {
                 string script = Path.GetFullPath(Path.Combine(integration.value, "atlasnet-development.ps1"));
                 if (!File.Exists(script))
-                    throw new FileNotFoundException("Select the AtlasNet integrations/UnityNative/terraform folder.");
+                    throw new FileNotFoundException("Select a folder containing atlasnet-development.ps1 or the bundled integration tools.");
                 string command = "& " + Argument(script) + " -Action " + Argument(action);
                 bool checksRuntime = action == "CheckRuntime" || action == "Package";
                 if (action != "CheckAws" && action != "CheckDocker" && !checksRuntime)
                 {
                     if (string.IsNullOrWhiteSpace(terraform.value))
                         throw new InvalidOperationException("Select the Terraform configuration folder.");
-                    command += " -TerraformDirectory " + Argument(Path.GetFullPath(terraform.value));
+                    string configuration = Path.GetFullPath(terraform.value);
+                    if (string.Equals(configuration, LocalTerraform, StringComparison.OrdinalIgnoreCase))
+                        SeedLocalTerraform();
+                    command += " -TerraformDirectory " + Argument(configuration);
                 }
                 if (action != "CheckTerraform" && action != "CheckDocker" && action != "CheckRuntime")
                     command += " -AwsProfile " + Argument(profile.value);

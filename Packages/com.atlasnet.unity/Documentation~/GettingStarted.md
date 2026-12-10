@@ -54,3 +54,9 @@ For a server-simulated 3D physics object, place `NetworkObject`, `Rigidbody`, `N
 The IL post-processor currently supports instance `void` RPC methods on non-generic `NetworkBehaviour` types, with no `try`/`catch` in the RPC body. Unsupported signatures produce a compile error. The receive dispatcher still uses reflection and has not yet been validated in an IL2CPP build; generated dispatch or explicit preservation rules may be needed before claiming AOT/player-build support. RPC weaving does not add prediction; local handoff and worker routing are separate runtime paths.
 
 `UnityEngine` also defines an `EntityId` in this editor version, so qualify this package's type as `AtlasNet.EntityId` in code that imports both namespaces.
+
+## Deploy Native Soccer to AWS
+
+Import **00 Shared** and **Native Soccer** in Unity Package Manager, then open the AtlasNet Deployment window. The package supplies Soccer build-profile templates, Docker recipes, and Terraform configuration. On the first Terraform action the window copies missing configuration files into the project's `.atlasnet-deployment/terraform` directory. Existing local configuration and state stay in place.
+
+Install the Unity build modules you need, AWS CLI, Terraform, kubectl, and Docker. Sign in with an AWS CLI profile and select the directory containing the AtlasNet Linux x64 runtime binaries. Build the Linux server, optionally build the Web client, then follow the deployment window through validation, cluster creation, and deployment. The native server binaries and AWS credentials are supplied separately.
