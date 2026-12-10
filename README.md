@@ -14,4 +14,4 @@ https://github.com/dannys0n/AtlasNetUnity.git?path=/Packages/com.atlasnet.unity#
 
 Import **00 Shared**, then **01 Client Authority**. Open **01_ClientAuthority** and select **Start Local Host** in Play Mode. To connect to a deployed AtlasNet world, turn off **Editor Loopback** on the NetworkManager and use a scene with the same registered prefabs as the shard.
 
-[Documentation](https://dannys0n.github.io/AtlasNetUnity/) Â· [M2 presentation](https://dannys0n.github.io/AtlasNetUnity/m2/)
+[Documentation](https://dannys0n.github.io/AtlasNetUnity/) Â· [M3 presentation](https://dannys0n.github.io/AtlasNetUnity/m3/)

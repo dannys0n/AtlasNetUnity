@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AtlasNet Unity M3 Presentation</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #10151d; color: #eef2f7; font: 16px system-ui, sans-serif; }
+    .viewer { height: 100dvh; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: #10151d; }
+    .stage { min-height: 0; display: flex; align-items: center; justify-content: center; }
+    .stage img, .stage video { width: 100%; height: 100%; object-fit: contain; }
+    [hidden] { display: none !important; }
+    nav { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 12px; padding: 10px; }
+    button, select { color: inherit; background: #202b39; border: 1px solid #536177; border-radius: 4px; padding: 7px 10px; font: inherit; }
+    button:enabled { cursor: pointer; }
+    button:disabled { opacity: .45; }
+    select { max-width: min(19rem, 90vw); }
+    :focus-visible { outline: 2px solid #9fcaff; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <main class="viewer" id="viewer" aria-label="AtlasNet Unity M3 presentation">
+    <div class="stage">
+      <img id="slide" src="slides/Slide-12.png" alt="Unity, AWS, and Terraform">
+      <video id="demo" controls muted playsinline preload="none" hidden></video>
+    </div>
+    <nav aria-label="Presentation controls">
+      <button id="previous" type="button" disabled>Previous</button>
+      <select id="jump" aria-label="Go to slide"></select>
+      <button id="next" type="button">Next</button>
+      <button id="fullscreen" type="button" hidden>Fullscreen</button>
+    </nav>
+  </main>
+  <script>
+    const slides = [
+      {
+            "title": "Unity, AWS, and Terraform",
+            "image": "slides/Slide-12.png"
+      },
+      {
+            "title": "Commercial Engine Support",
+            "image": "slides/Slide-13.png"
+      },
+      {
+            "title": "Importance of Onboarding",
+            "image": "slides/Slide-14.png"
+      },
+      {
+            "title": "Deployable on cloud too",
+            "image": "slides/Slide-15.png"
+      },
+      {
+            "title": "Terraform configuration",
+            "image": "slides/Slide-16.png"
+      },
+      {
+            "title": "Terraform ingress",
+            "image": "slides/Slide-17.png"
+      },
+      {
+            "title": "AWS EKS deployment",
+            "image": "slides/Slide-18.png"
+      },
+      {
+            "title": "Combining Unity + AWS EKS + Terraform",
+            "image": "slides/Slide-19.png"
+      },
+      {
+            "title": "Soccer Demo",
+            "video": "media/soccer.mp4"
+      },
+      {
+            "title": "What to expect on the Unity side",
+            "image": "slides/Slide-21.png"
+      },
+      {
+            "title": "Deployment tool comparison",
+            "image": "slides/Slide-22.png"
+      },
+      {
+            "title": "Player prefab components",
+            "image": "slides/Slide-23.png"
+      },
+      {
+            "title": "NGO gameplay code",
+            "image": "slides/Slide-24.png"
+      },
+      {
+            "title": "AtlasNet gameplay code",
+            "image": "slides/Slide-25.png"
+      },
+      {
+            "title": "Unfortunately, no MMO to show",
+            "image": "slides/Slide-26.png"
+      },
+      {
+            "title": "Shooter demo",
+            "video": "media/shooter.mp4"
+      },
+      {
+            "title": "Want to try it out?",
+            "image": "slides/Slide-28.png"
+      },
+      {
+            "title": "Install with Unity Package Manager",
+            "image": "slides/Slide-29.png"
+      },
+      {
+            "title": "AtlasNet Deployment window",
+            "image": "slides/Slide-30.png"
+      },
+      {
+            "title": "Back to Shooter demo",
+            "video": "media/shooter.mp4"
+      }
+];
+    const viewer = document.querySelector('#viewer');
+    const slide = document.querySelector('#slide');
+    const demo = document.querySelector('#demo');
+    const previous = document.querySelector('#previous');
+    const next = document.querySelector('#next');
+    const jump = document.querySelector('#jump');
+    const fullscreen = document.querySelector('#fullscreen');
+    let index = 0;
+
+    function show(position) {
+      const nextIndex = Math.max(0, Math.min(position, slides.length - 1));
+      const entry = slides[nextIndex];
+      index = nextIndex;
+
+      slide.hidden = Boolean(entry.video);
+      demo.hidden = !entry.video;
+      if (entry.video) {
+        demo.setAttribute('aria-label', entry.title);
+        if (demo.getAttribute('src') !== entry.video) {
+          demo.src = entry.video;
+          demo.play().catch(() => { /* Manual playback is available in the controls. */ });
+        }
+      } else {
+        if (demo.hasAttribute('src')) {
+          demo.pause();
+          demo.removeAttribute('src');
+          demo.load();
+        }
+        slide.src = entry.image;
+        slide.alt = 'Slide ' + (index + 1) + ' of ' + slides.length + ' — ' + entry.title;
+      }
+
+      jump.value = String(index);
+      previous.disabled = index === 0;
+      next.disabled = index === slides.length - 1;
+    }
+
+    for (const [position, entry] of slides.entries()) {
+      jump.add(new Option((position + 1) + ' / ' + slides.length + ' — ' + entry.title, position));
+    }
+    previous.addEventListener('click', () => show(index - 1));
+    next.addEventListener('click', () => show(index + 1));
+    jump.addEventListener('change', () => show(Number(jump.value)));
+
+    async function toggleFullscreen() {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await viewer.requestFullscreen();
+    }
+
+    fullscreen.hidden = !document.fullscreenEnabled;
+    fullscreen.addEventListener('click', toggleFullscreen);
+    document.addEventListener('fullscreenchange', () => {
+      fullscreen.textContent = document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen';
+    });
+
+    document.addEventListener('keydown', (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.target === jump || event.target === demo) return;
+      switch (event.key) {
+        case 'PageUp':
+        case 'ArrowLeft': show(index - 1); break;
+        case 'PageDown':
+        case 'ArrowRight': show(index + 1); break;
+        case 'Home': show(0); break;
+        case 'End': show(slides.length - 1); break;
+        case 'f':
+        case 'F':
+          if (document.fullscreenEnabled) toggleFullscreen();
+          break;
+        default: return;
+      }
+      event.preventDefault();
+    });
+
+    show(0);
+  </script>
+</body>
+</html>
