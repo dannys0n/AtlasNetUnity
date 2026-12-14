@@ -1,7 +1,7 @@
 {
   "name": "com.atlasnet.unity",
   "displayName": "AtlasNet Unity",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "unity": "6000.0",
   "description": "Unity networking for AtlasNet shards with an in-editor loopback mode.",
   "author": {
@@ -16,42 +16,42 @@
   "samples": [
     {
       "displayName": "00 Shared",
-      "description": "Shared scripts, prefabs, masked-wave animations, URP materials required by the samples.",
+      "description": "Import this first. Shared scripts, prefabs, masked-wave animations, URP materials required by the samples.",
       "path": "Samples~/Shared"
     },
     {
       "displayName": "01 Client Authority",
-      "description": "Try owner-written movement with Editor Loopback.",
+      "description": "Start here after importing 00 Shared. Try owner-written movement with Editor Loopback.",
       "path": "Samples~/ClientAuthority"
     },
     {
       "displayName": "03 ServerAuthority",
-      "description": "Server-simulated movement, owner input, and replicated state.",
+      "description": "Requires 00 Shared. Server-simulated movement, owner input, and replicated state.",
       "path": "Samples~/ServerAuthority"
     },
     {
       "displayName": "04 Physics",
-      "description": "Server-authoritative rigidbodies, replicated poses, and applied impulses.",
+      "description": "Requires 00 Shared. Server-authoritative rigidbodies, replicated poses, and applied impulses.",
       "path": "Samples~/Physics"
     },
     {
       "displayName": "05 InterestAndScale",
-      "description": "Adjustable entity count, and movement across the field.",
+      "description": "Requires 00 Shared. Adjustable entity count, and movement across the field.",
       "path": "Samples~/InterestAndScale"
     },
     {
       "displayName": "06 AnimatorSync",
-      "description": "Stationary owner-colored avatars with a large Wave button, masked network Animator triggers, and late-join state.",
+      "description": "Requires 00 Shared. Stationary owner-colored avatars with a large Wave button, masked network Animator triggers, and late-join state.",
       "path": "Samples~/AnimatorSync"
     },
     {
       "displayName": "09 Client Prediction",
-      "description": "Requires URP. Try the built-in predicted character controller and a custom dash motor.",
+      "description": "Requires 00 Shared and URP. Try the built-in predicted character controller and a custom dash motor.",
       "path": "Samples~/ClientPrediction"
     },
     {
       "displayName": "Native Soccer",
-      "description": "Requires URP, TMP Essential Resources, and an AtlasNet backend running the same Soccer scene.",
+      "description": "Requires 00 Shared, URP, Unity UI, TMP Essential Resources, and an AtlasNet backend running the same Soccer scene.",
       "path": "Samples~/NativeSoccer"
     }
   ]
