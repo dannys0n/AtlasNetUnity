@@ -20,6 +20,7 @@ public partial class NativeShardBackend
         private byte[] admission;
         private double lastPoll;
         private bool catchingUp;
+        public bool SnapIncoming { get; private set; }
         private long catchupOrder;
         private readonly Dictionary<(ulong Entity, uint Epoch, uint Signal, byte Behaviour, uint Stream),
             (long Order, uint Sequence, byte[] Packet)> latest = new();
@@ -55,8 +56,14 @@ public partial class NativeShardBackend
 
         public void CloseWebSocket() => AtlasNetWebSocketClose();
 
-        public void PollWebSocket()
+        [DllImport("__Internal")] private static extern int AtlasNetWebSocketBatch(
+            [Out] byte[] buffer, int capacity, int limit);
+        internal readonly byte[] batch = new byte[64 * 1024];
+        internal int batchBytes;
+
+        public void PollWebSocket(bool bulk)
         {
+            batchBytes = 0;
             int status = AtlasNetWebSocketStatus();
             if (status < 0) throw new IOException("AtlasNet WebSocket closed or could not connect.");
             if (!completedHandshake && Time.realtimeSinceStartupAsDouble >= handshakeDeadline)
@@ -70,12 +77,25 @@ public partial class NativeShardBackend
             }
 
             double now = Time.realtimeSinceStartupAsDouble;
-            bool hidden = AtlasNetWebSocketHidden() != 0;
-            if (completedHandshake && (hidden || (lastPoll > 0 && now - lastPoll > .5)))
+            int visibility = AtlasNetWebSocketHidden();
+            bool hidden = visibility == 1;
+            if (completedHandshake && (visibility != 0 || (lastPoll > 0 && now - lastPoll > .5)))
                 catchingUp = true;
             lastPoll = now;
 
-            int limit = catchingUp ? 2048 : 128;
+            SnapIncoming = catchingUp || (SnapIncoming && !Incoming.IsEmpty);
+            int limit = catchingUp ? 4096 : 128;
+            // Never overtake ordered backlog or the visibility-resume snapshot queue.
+            if (bulk && completedHandshake && !SnapIncoming && Incoming.IsEmpty &&
+                Catchup.Count == 0 && nextPacket == null && received == 0)
+            {
+                int bytes = AtlasNetWebSocketBatch(batch, batch.Length, limit);
+                if (bytes >= 0)
+                {
+                    batchBytes = bytes;
+                    return;
+                }
+            }
             int read = 0;
             for (; read < limit && TryReadPacket(out byte[] packet); read++)
             {
@@ -106,6 +126,10 @@ public partial class NativeShardBackend
                 latest.Clear();
                 catchingUp = false;
             }
+        }
+
+        public void FlushWebSocket()
+        {
             while (completedHandshake && Outgoing.TryPeek(out byte[] outgoing) && SendWebPacket(outgoing))
                 Outgoing.TryDequeue(out _);
         }

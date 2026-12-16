@@ -23,6 +23,8 @@ namespace AtlasNet
             if (count == samples.Length) { first = (first + 1) % samples.Length; count--; }
             samples[(first + count++) % samples.Length] = new Sample { Time = time, Value = value };
         }
+        public bool HasPending(double time) =>
+            count > 0 && samples[(first + count - 1) % samples.Length].Time > time;
         public T Evaluate(double time)
         {
             while (count > 1 && samples[(first + 1) % samples.Length].Time <= time)

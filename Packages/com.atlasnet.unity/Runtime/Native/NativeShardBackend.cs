@@ -166,7 +166,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
                 {
                     if (!CanSimulate(obj)) continue;
                     uint tickRate = (uint)manager.TickRate;
-                    bool snapshotDue = scaleInterestEnabled
+                    bool snapshotDue = scaleInterestEnabled || batchBroadcastPoses
                         ? Tick % tickRate == ScaleSendPhase(obj.EntityId, tickRate)
                         : publishSnapshots;
                     if (snapshotDue && positions.ContainsKey(obj.EntityId)) PublishSnapshot(obj);
@@ -439,6 +439,8 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
     private readonly bool scaleInterestEnabled = Environment.GetEnvironmentVariable("ATLASNET_SCALE_INTEREST") == "1";
     private const double ScaleInterestRadius = 24;
     public const uint ScalePoseBatchSignal = 0x41550A;
+    // Global spectators need all poses. Group them by worker and tick without spatial filtering or rate reduction.
+    private readonly bool batchBroadcastPoses = Environment.GetEnvironmentVariable("ATLASNET_BATCH_BROADCAST_POSES") == "1";
     private const float ScalePoseCellSize = 8f;
     private const int ScalePosesPerPacket = 16;
     private readonly Dictionary<Vector2Int, List<ScalePose>> scalePoseCells = new();
@@ -465,7 +467,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
 
     private void QueueScalePose(ScalePose pose)
     {
-        var cell = new Vector2Int(Mathf.FloorToInt(pose.Position.x / ScalePoseCellSize),
+        var cell = !scaleInterestEnabled ? Vector2Int.zero : new Vector2Int(Mathf.FloorToInt(pose.Position.x / ScalePoseCellSize),
             Mathf.FloorToInt(pose.Position.z / ScalePoseCellSize));
         if (!scalePoseCells.TryGetValue(cell, out var poses))
             scalePoseCells.Add(cell, poses = new List<ScalePose>(ScalePosesPerPacket));
@@ -499,6 +501,13 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
                     writer.Write(pose.Position);
                     writer.Write(pose.Rotation);
                     if ((pose.Flags & 4) != 0) writer.Write(pose.Scale);
+                }
+                if (!scaleInterestEnabled)
+                {
+                    // Each pose carries its own entity, epoch and tick. Independent packets in
+                    // the same tick must not supersede one another in the ingress queue.
+                    Publish(poses[start].Object, ScalePoseBatchSignal, writer, transientRpc: true);
+                    continue;
                 }
                 connection.Send(new JObject
                 {
@@ -657,6 +666,11 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         var obj = component.NetworkObject;
         if (!CanSimulate(obj)) return;
         bool scaleMotion = UsesSpatialPoseBatch(obj);
+        if (batchBroadcastPoses && !scaleInterestEnabled && !scaleMotion)
+        {
+            QueueScalePose(new ScalePose(obj, component.BehaviourIndex, flags, position, rotation, scale));
+            return;
+        }
         const uint observerRate = 20;
         uint tickRate = (uint)manager.TickRate;
         ulong phasedTick = (ulong)Tick + ScaleSendPhase(obj.EntityId, tickRate);

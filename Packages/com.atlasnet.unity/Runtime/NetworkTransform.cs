@@ -27,6 +27,8 @@ namespace AtlasNet
         private float rotationThreshold = 0.1f;
         [SerializeField, Tooltip("Buffer pose channels received from another writer on joined clients.")]
         private bool interpolate = true;
+        [SerializeField, Tooltip("Also buffer server updates for the controlling client.")]
+        private bool interpolateOwner = true;
         [SerializeField, Min(1), Tooltip("Display delay in network ticks. The effective delay is at least two send intervals.")]
         private int interpolationBufferTicks = 3;
         [SerializeField, Tooltip("Apply large position changes immediately instead of interpolating across them.")]
@@ -97,12 +99,25 @@ namespace AtlasNet
 
         private void Update()
         {
-            if (!IsSpawned || NetworkManager.IsServer || !interpolate) return;
+            if (!(positionBuffered || rotationBuffered || scaleBuffered) ||
+                !IsSpawned || NetworkManager.IsServer || !interpolate) return;
             double displayTime = Time.unscaledTimeAsDouble -
                 (double)Mathf.Max(interpolationBufferTicks, SendIntervalTicks * 2) / NetworkManager.TickRate;
-            if (positionBuffered) Position = positions.Evaluate(displayTime);
-            if (rotationBuffered) Rotation = rotations.Evaluate(displayTime);
-            if (scaleBuffered) Target.localScale = scales.Evaluate(displayTime);
+            if (positionBuffered)
+            {
+                Position = positions.Evaluate(displayTime);
+                positionBuffered = positions.HasPending(displayTime);
+            }
+            if (rotationBuffered)
+            {
+                Rotation = rotations.Evaluate(displayTime);
+                rotationBuffered = rotations.HasPending(displayTime);
+            }
+            if (scaleBuffered)
+            {
+                Target.localScale = scales.Evaluate(displayTime);
+                scaleBuffered = scales.HasPending(displayTime);
+            }
         }
 
         public override void OnNetworkTick()
@@ -151,7 +166,7 @@ namespace AtlasNet
             bool applyPosition = syncPosition && (flags & 1) != 0 && !(IsOwner && positionWriter == TransformWriter.Owner);
             bool applyRotation = syncRotation && (flags & 2) != 0 && !(IsOwner && rotationWriter == TransformWriter.Owner);
             bool applyScale = syncScale && (flags & 4) != 0 && !(IsOwner && scaleWriter == TransformWriter.Owner);
-            bool buffer = interpolate && !NetworkManager.IsServer && !snapPose;
+            bool buffer = interpolate && (interpolateOwner || !IsOwner) && !NetworkManager.IsServer && !snapPose;
             float distance = Mathf.Max(0, snapDistance);
             bool snap = buffer && applyPosition && snapOnLargeMove &&
                 (position - lastReceivedPosition).sqrMagnitude > distance * distance;

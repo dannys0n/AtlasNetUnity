@@ -147,14 +147,36 @@ public partial class NativeShardBackend
         roundTripMilliseconds = -1;
     }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+    private void ReadWebBatch(byte[] batch, int bytes)
+    {
+        for (int offset = 0; offset < bytes;)
+        {
+            if (bytes - offset < HeaderSize) throw new IOException("Partial AtlasNet frame");
+            uint size = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(batch.AsSpan(offset + 17));
+            if (size > bytes - offset - HeaderSize) throw new IOException("Partial AtlasNet payload");
+            int length = HeaderSize + (int)size;
+            ReceiveClientSignal(batch, false, offset, length);
+            offset += length;
+        }
+    }
+#endif
+
+
     private void PollClient(float deltaTime)
     {
 #if UNITY_WEBGL && !UNITY_EDITOR
-        client.PollWebSocket();
+        client.PollWebSocket(true);
+        if (client.batchBytes > 0) ReadWebBatch(client.batch, client.batchBytes);
 #endif
         if (client.Error != null) throw new IOException(client.Error);
-        for (int i = 0; i < 128 && client.Incoming.TryDequeue(out var packet); i++)
-            ReceiveClientSignal(packet);
+        bool snap = false;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        snap = client.SnapIncoming;
+#endif
+        int budget = snap ? 4096 : 128;
+        for (int i = 0; i < budget && client.Incoming.TryDequeue(out var packet); i++)
+            ReceiveClientSignal(packet, snap);
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         if (client.Incoming.IsEmpty)
@@ -280,30 +302,32 @@ public partial class NativeShardBackend
         return packet;
     }
 
-    private void ReceiveClientSignal(byte[] packet, bool snapPose = false)
+    private void ReceiveClientSignal(byte[] packet, bool snapPose = false, int offset = 0, int length = -1)
     {
-        using var reader = new NetReader(packet);
-        if (packet.Length < HeaderSize || reader.ReadUInt() != PacketMagic || reader.ReadByte() != 1)
+        bool borrowed = length >= 0;
+        if (!borrowed) length = packet.Length;
+        using var reader = new NetReader(packet, offset, length);
+        if (length < HeaderSize || reader.ReadUInt() != PacketMagic || reader.ReadByte() != 1 || (borrowed && (packet[offset + 9] != 0 || packet[offset + 10] != 0)))
             throw new IOException("Invalid AtlasNet packet header.");
         reader.ReadUInt();
         reader.ReadUShort();
         ushort instruction = reader.ReadUShort();
         reader.ReadUInt();
-        if (reader.ReadUInt() != packet.Length - HeaderSize)
+        if (reader.ReadUInt() != length - HeaderSize)
             throw new IOException("Invalid AtlasNet packet size.");
         if (instruction != 7) return;
         uint signal = reader.ReadUInt();
         uint instance = reader.ReadUInt();
-        if (reader.ReadUInt() != packet.Length - HeaderSize - 12)
+        if (reader.ReadUInt() != length - HeaderSize - 12)
             throw new IOException("Invalid AtlasNet signal size.");
         if (signal == ScalePoseBatchSignal)
         {
-            if (LocalSession.Value != 0) ReceiveScalePoseBatch(reader);
+            if (LocalSession.Value != 0) ReceiveScalePoseBatch(reader, snapPose);
             return;
         }
         if (signal == PingReplySignal)
         {
-            if (packet.Length == HeaderSize + 12 + sizeof(uint)) ReceivePingReply(reader);
+            if (length == HeaderSize + 12 + sizeof(uint)) ReceivePingReply(reader);
             return;
         }
         if (signal == 0x415508)
@@ -389,7 +413,7 @@ public partial class NativeShardBackend
             var rotation = reader.ReadQuaternion();
             if (!NativeReplicationSamples.TryReadSnapshotTick(reader.UnreadSpan, out var snapshotTick))
                 throw new IOException("Invalid replica snapshot.");
-            using var snapshot = new NetReader(reader.ReadBytes());
+            using var snapshot = reader.ReadSlice();
             uint sampleTick = snapshotTick ?? instance;
 
             if (!exists)
@@ -462,7 +486,7 @@ public partial class NativeShardBackend
                 break;
         }
     }
-    private void ReceiveScalePoseBatch(NetReader reader)
+    private void ReceiveScalePoseBatch(NetReader reader, bool snapPose)
     {
         ulong worker = reader.ReadULong();
         uint tick = reader.ReadUInt();
@@ -491,7 +515,7 @@ public partial class NativeShardBackend
             }
             flags = AcceptPoseChannels(entity, behaviour, flags, tick);
             if (flags == 0) continue;
-            manager.DispatchBackendTransform(entity, behaviour, flags, position, rotation, scale);
+            manager.DispatchBackendTransform(entity, behaviour, flags, position, rotation, scale, snapPose);
         }
         if (reader.HasRemaining) throw new IOException("Unexpected Scale pose batch data.");
     }

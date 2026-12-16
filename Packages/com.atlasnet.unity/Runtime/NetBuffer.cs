@@ -53,7 +53,27 @@ namespace AtlasNet
         private readonly MemoryStream stream;
         private readonly BinaryReader reader;
         private readonly byte[] data;
-        internal ReadOnlySpan<byte> UnreadSpan => data.AsSpan(Position);
+        private readonly int origin;
+        internal ReadOnlySpan<byte> UnreadSpan => data.AsSpan(origin + Position, Remaining);
+        internal NetReader(byte[] data, int offset, int count)
+        {
+            this.data = data;
+            origin = offset;
+            stream = new MemoryStream(data, offset, count, false);
+            reader = new BinaryReader(stream);
+        }
+
+        // Borrow only for the current synchronous dispatch. No receive buffer escapes.
+        internal NetReader ReadSlice()
+        {
+            int size = ReadInt();
+            if (size < 0 || size > 1024 * 1024 || size > Remaining)
+                throw new InvalidDataException($"Invalid payload size {size}");
+            var slice = new NetReader(data, origin + Position, size);
+            stream.Position += size;
+            return slice;
+        }
+
         public NetReader(byte[] data)
         {
             this.data = data;
