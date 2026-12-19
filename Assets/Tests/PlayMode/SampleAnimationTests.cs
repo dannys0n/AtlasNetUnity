@@ -16,7 +16,7 @@ namespace AtlasNetDemo.Tests
         [UnityTest]
         public IEnumerator MigrationKeepsActiveWavePhaseAndDoesNotRestartAnExitingWave()
         {
-            const string controllerPath = "Assets/Samples/AtlasNet Unity/0.1.0/00 Shared/Animations/LayeredRobot.controller";
+            const string controllerPath = "Assets/Tests/Fixtures/00 Shared/Animations/LayeredRobot.controller";
             var template = new GameObject("Migrating Animator");
             var animator = template.AddComponent<Animator>();
             animator.runtimeAnimatorController = AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(controllerPath);
@@ -69,7 +69,7 @@ namespace AtlasNetDemo.Tests
         [UnityTest]
         public IEnumerator AnimatorSampleReplicatesMovementParametersTriggersAndLateJoinState()
         {
-            const string Root = "Assets/Samples/AtlasNet Unity/0.1.0/00 Shared/Prefabs/";
+            const string Root = "Assets/Tests/Fixtures/00 Shared/Prefabs/";
             var player = AssetDatabase.LoadAssetAtPath<NetworkObject>(Root + "AnimatorPlayer.prefab");
             var list = AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>(Root + "AnimatorPlayerNetworkPrefabs.asset");
             NetworkManager Create(string name, ClientTransport transport)

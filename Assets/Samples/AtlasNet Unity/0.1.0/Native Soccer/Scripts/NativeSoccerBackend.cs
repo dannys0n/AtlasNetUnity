@@ -14,7 +14,6 @@ internal sealed class NativeSoccerBackend : NativeShardBackend
     public NativeSoccerBackend(NetworkManager manager, NetworkObject observerPrefab)
         : base(manager, observerPrefab) { }
 
-    protected override bool UsesSpatialPoseBatch(NetworkObject obj) => obj.TryGetComponent<ScaleMotion>(out _);
 
     protected override byte GetAdmissionTeam(NetworkObject obj) =>
         obj.TryGetComponent(out SoccerPlayer player) ? (byte)player.Team : (byte)0;
@@ -29,16 +28,6 @@ internal sealed class NativeSoccerBackend : NativeShardBackend
 
     protected override void ReceiveSampleClientCommand(NetworkObject obj, uint method, byte[] arguments)
     {
-        if (method == ScalePoseMethod && arguments.Length == 12 &&
-            obj.OwnerSession.Value != 0 && obj.TryGetComponent<ScaleMotion>(out _))
-        {
-            using var pose = new NetReader(arguments);
-            Vector3 position = pose.ReadVector3();
-            if (float.IsFinite(position.x) && float.IsFinite(position.y) && float.IsFinite(position.z) &&
-                Mathf.Abs(position.x) <= 15 && position.y >= 0 && position.y <= 3 &&
-                Mathf.Abs(position.z) <= 12)
-                obj.transform.position = position;
-        }
         if (method == LoadMoveMethod && arguments.Length == 8 && obj.TryGetComponent(out SoccerPlayer bot))
         {
             using var input = new NetReader(arguments);

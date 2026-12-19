@@ -17,8 +17,6 @@ internal sealed class NativeSoccerLoadClients : IDisposable
 {
     private const int Limit = 200;
     private const int SoccerClientsPerWorker = 5;
-    private const int ParallelJoins = 8;
-    private readonly bool scaleMode;
     private readonly string endpoint;
     private readonly double moveInterval;
     private readonly object gate = new();
@@ -34,10 +32,9 @@ internal sealed class NativeSoccerLoadClients : IDisposable
     private volatile string error;
     private string count = "1";
 
-    public NativeSoccerLoadClients(string host, int port, int tickRate, bool scaleMode, float ballRadius)
+    public NativeSoccerLoadClients(string host, int port, int tickRate, float ballRadius)
     {
-        this.scaleMode = scaleMode;
-        clientsPerWorker = scaleMode ? 10 : SoccerClientsPerWorker;
+        clientsPerWorker = SoccerClientsPerWorker;
         this.ballRadius = ballRadius;
         workers = new WorkerStatus[(Limit + clientsPerWorker - 1) / clientsPerWorker];
         endpoint = $"{host}:{port}";
@@ -94,8 +91,7 @@ internal sealed class NativeSoccerLoadClients : IDisposable
     {
         GUILayout.Space(14);
         GUILayout.Label(Status);
-        if (!scaleMode)
-            patrol = GUILayout.Toggle(patrol, "Patrol (off: Soccer AI)");
+        patrol = GUILayout.Toggle(patrol, "Patrol (off: Soccer AI)");
         GUILayout.BeginHorizontal();
         GUILayout.Label("Clients per action");
         count = GUILayout.TextField(count, 3, GUILayout.Width(45));
@@ -163,7 +159,7 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                         status.Failed++;
                     }
                     else if (bots.Count < WorkerTarget(index) && !stopping)
-                        bots.Add(new Bot(handle, now, .5f + (float)random.NextDouble() * .5f, scaleMode,
+                        bots.Add(new Bot(handle, now, .5f + (float)random.NextDouble() * .5f,
                             Interlocked.Increment(ref nextBot), moveInterval, ballRadius));
                     else handle.Dispose();
                 }
@@ -187,10 +183,10 @@ internal sealed class NativeSoccerLoadClients : IDisposable
         lock (gate)
         {
             double now = time.Elapsed.TotalSeconds;
-            if (stopping || now < nextJoin || joinsInFlight >= (scaleMode ? ParallelJoins : 1))
+            if (stopping || now < nextJoin || joinsInFlight >= 1)
                 return false;
             joinsInFlight++;
-            if (!scaleMode) nextJoin = now + .18;
+            nextJoin = now + .18;
             return true;
         }
     }
@@ -242,8 +238,6 @@ internal sealed class NativeSoccerLoadClients : IDisposable
         private readonly NativeClient.Handle handle;
         private readonly double joinDeadline;
         private readonly float speed;
-        private readonly bool scaleMode;
-        private readonly Vector3 scaleOrigin;
         private readonly double joinedAt;
         private readonly float patrolPhase;
         private ulong ownEntity, ball;
@@ -261,22 +255,19 @@ internal sealed class NativeSoccerLoadClients : IDisposable
         private Vector2 lastMovement;
         private uint ownEpoch, ownInstance, ballEpoch, ballInstance;
 
-        public Bot(NativeClient.Handle handle, double now, float speed, bool scaleMode, int ordinal, double moveInterval, float ballRadius)
+        public Bot(NativeClient.Handle handle, double now, float speed, int ordinal, double moveInterval, float ballRadius)
         {
             this.handle = handle;
             this.speed = speed;
-            this.scaleMode = scaleMode;
             joinedAt = now;
             patrolPhase = ordinal * 2.39996323f;
             this.moveInterval = moveInterval;
             this.ballRadius = ballRadius;
             nextMove = now + moveInterval * (ordinal * .61803398875 % 1);
-            scaleOrigin = new Vector3(Mathf.Lerp(-14, 14, (ordinal % 15) / 14f), 1,
-                Mathf.Lerp(-11, 11, (ordinal / 15 % 14) / 13f));
             joinDeadline = now + 10;
         }
 
-        public bool IsActive(bool patrol) => ownEntity != 0 && hasPosition && (scaleMode || patrol || ball != 0);
+        public bool IsActive(bool patrol) => ownEntity != 0 && hasPosition && (patrol || ball != 0);
 
         public bool Update(byte[] buffer, Stopwatch time, bool patrol)
         {
@@ -284,8 +275,8 @@ internal sealed class NativeSoccerLoadClients : IDisposable
             // Consume the current receive batch before deciding where to move.
             // Do not turn a receive backlog into a replay of old steering inputs.
             // Five Soccer clients can each drain for 4 ms within a 30 Hz period.
-            double receiveDeadline = now + (scaleMode ? .002 : .004);
-            int receiveLimit = scaleMode ? 192 : 512;
+            double receiveDeadline = now + .004;
+            int receiveLimit = 512;
             for (int i = 0; i < receiveLimit; i++)
             {
                 var result = NativeClient.anu_receive(handle, buffer, (uint)buffer.Length, out uint size);
@@ -307,14 +298,6 @@ internal sealed class NativeSoccerLoadClients : IDisposable
 
         private bool SendDueInput(double now, bool patrol)
         {
-            if (scaleMode)
-            {
-                if (now < nextMove) return true;
-                AdvanceMoveDeadline(now);
-                using var pose = new NetWriter();
-                pose.Write(ScaleMotion.Evaluate(scaleOrigin, (float)(now - joinedAt) * 3f));
-                return Send(NativeShardBackend.ScalePoseMethod, pose, NetworkDelivery.UnreliableSequenced);
-            }
             clearingAirborneBall = !patrol && NativeSoccerLoadDriver.ShouldClearAirborneBall(
                 position, ballPosition, ballRadius, clearingAirborneBall);
             if (now >= nextMove)
@@ -439,7 +422,7 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                     lastOwnState = now;
                 }
             }
-            if (signal == NativeShardBackend.TransformSignal && size >= entityHeader + 14 &&
+            if (signal == NativeShardBackend.TransformSignal && size >= entityHeader + 8 &&
                 (buffer[entityHeader + 1] & 1) != 0)
             {
                 ulong entity = BitConverter.ToUInt64(buffer, content);
@@ -451,14 +434,20 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                 uint instance = tick ?? BitConverter.ToUInt32(buffer, signalHeader + 4);
                 if (entity == ownEntity && AcceptState(epoch, instance, ref ownEpoch, ref ownInstance))
                 {
-                    position = ReadPosition(buffer, entityHeader + 2);
+                    position = ReadDeltaPosition(buffer, entityHeader + 1);
                     lastOwnTransform = lastOwnState = now;
                     hasPosition = true;
                 }
                 else if (entity == ball && AcceptState(epoch, instance, ref ballEpoch, ref ballInstance))
-                    ballPosition = ReadPosition(buffer, entityHeader + 2);
+                    ballPosition = ReadDeltaPosition(buffer, entityHeader + 1);
             }
         }
+
+        private static Vector3 ReadDeltaPosition(byte[] buffer, int flags) =>
+            (buffer[flags] & 32) == 0 ? ReadPosition(buffer, flags + 1) :
+            new Vector3(Mathf.HalfToFloat(BitConverter.ToUInt16(buffer, flags + 1)),
+                Mathf.HalfToFloat(BitConverter.ToUInt16(buffer, flags + 3)),
+                Mathf.HalfToFloat(BitConverter.ToUInt16(buffer, flags + 5)));
 
         private static Vector3 ReadPosition(byte[] buffer, int offset) =>
             new(BitConverter.ToSingle(buffer, offset), BitConverter.ToSingle(buffer, offset + 4),

@@ -862,6 +862,10 @@ PrefabInstance:
       value: 5919
       objectReference: {fileID: 0}
     - target: {fileID: 3833728367039662728, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: editorLoopback
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3833728367039662728, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
       propertyPath: playerPrefab
       value:
       objectReference: {fileID: 3577024587618404424, guid: 8ae3952f06d3a0c41b89561d49d2511b, type: 3}
@@ -4131,12 +4135,10 @@ MonoBehaviour:
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 5120b95933da3da4c979218d605b25e7, type: 3}
   m_Name:
-  m_EditorClassIdentifier: Assembly-CSharp::BackendSmokeLauncher
+  m_EditorClassIdentifier: Assembly-CSharp::NativeSoccerLauncher
   backendProvider: {fileID: 11400000, guid: 1980d828f2dc3d04f9a3ed56f3681411, type: 2}
   overviewCamera: {fileID: 1644333008}
-  useSharedSoccerCamera: 1
-  nativeScale: 0
-  spectatorRegionMaterial: {fileID: 2100000, guid: 555424c2063747adb8e1f2ce1510696c, type: 2}
+  spectatorRegionMaterial: {fileID: 2100000, guid: dfb48a0933744642af476dce9f936f3d, type: 2}
   spectatorHttpsJoinUrl:
   spectatorJoinUrl: http://localhost:8094/
   enableLoadClients: 1
@@ -4153,7 +4155,7 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::ClientBoundaryOverlay
   manager: {fileID: 1241302807}
-  wallMaterial: {fileID: 2100000, guid: 555424c2063747adb8e1f2ce1510696c, type: 2}
+  wallMaterial: {fileID: 2100000, guid: dfb48a0933744642af476dce9f936f3d, type: 2}
   viewRadius: 80
   wallHeight: 12
   showBoundaries: 0
@@ -7780,7 +7782,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 555424c2063747adb8e1f2ce1510696c, type: 2}
+  - {fileID: 2100000, guid: dfb48a0933744642af476dce9f936f3d, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0

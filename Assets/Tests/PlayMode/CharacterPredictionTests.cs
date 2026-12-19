@@ -29,7 +29,7 @@ namespace AtlasNetDemo.Tests
         [UnityTest]
         public IEnumerator CustomDashPrefabPredictsAndReconcilesAfterWorkerHandoff()
         {
-            const string path = "Assets/Samples/AtlasNet Unity/0.1.0/09 Client Prediction/PredictedDashPlayer.prefab";
+            const string path = "Assets/Tests/Fixtures/09 Client Prediction/PredictedDashPlayer.prefab";
             var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path)?.GetComponent<NetworkObject>();
             Assert.IsNotNull(prefab);
             var list = ScriptableObject.CreateInstance<NetworkPrefabsList>();

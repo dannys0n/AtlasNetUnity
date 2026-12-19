@@ -19,7 +19,7 @@ namespace AtlasNetDemo.Tests
         [UnityTest]
         public IEnumerator TransformScaleCanBeEnabledForSpawnAndUpdates()
         {
-            const string root = "Assets/Samples/AtlasNet Unity/0.1.0/00 Shared/Prefabs/";
+            const string root = "Assets/Tests/Fixtures/00 Shared/Prefabs/";
             var prefab = AssetDatabase.LoadAssetAtPath<NetworkObject>(root + "ScaleCube.prefab");
             var list = AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>(root + "ScaleNetworkPrefabs.asset");
             var channel = prefab.GetComponent<NetworkTransform>();
@@ -68,7 +68,7 @@ namespace AtlasNetDemo.Tests
         [UnityTest]
         public IEnumerator ScalePopulationMovesBetweenAllThreeSimulationWorkers()
         {
-            const string Shared = "Assets/Samples/AtlasNet Unity/0.1.0/00 Shared/Prefabs/";
+            const string Shared = "Assets/Tests/Fixtures/00 Shared/Prefabs/";
             var prefab = AssetDatabase.LoadAssetAtPath<NetworkObject>(Shared + "ScaleCube.prefab");
             var list = AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>(Shared + "ScaleNetworkPrefabs.asset");
             NetworkManager Create(string name)
@@ -129,7 +129,7 @@ namespace AtlasNetDemo.Tests
         [UnityTest]
         public IEnumerator ConfiguredCenterAndUnboundedRegionsControlAuthority()
         {
-            const string Shared = "Assets/Samples/AtlasNet Unity/0.1.0/00 Shared/Prefabs/";
+            const string Shared = "Assets/Tests/Fixtures/00 Shared/Prefabs/";
             var prefab = AssetDatabase.LoadAssetAtPath<NetworkObject>(Shared + "ScaleCube.prefab");
             var list = AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>(Shared + "ScaleNetworkPrefabs.asset");
             var center = new GameObject("Configured partition origin"); center.transform.position = new Vector3(100, 0, 50);
@@ -162,7 +162,7 @@ namespace AtlasNetDemo.Tests
         [UnityTest]
         public IEnumerator TwoWorkersSustainTwoHundredMovingEntitiesWithoutStalledHandoffs()
         {
-            const string Shared = "Assets/Samples/AtlasNet Unity/0.1.0/00 Shared/Prefabs/";
+            const string Shared = "Assets/Tests/Fixtures/00 Shared/Prefabs/";
             var prefab = AssetDatabase.LoadAssetAtPath<NetworkObject>(Shared + "ScaleCube.prefab");
             var list = AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>(Shared + "ScaleNetworkPrefabs.asset");
             NetworkManager Create(string name)
@@ -214,7 +214,7 @@ namespace AtlasNetDemo.Tests
         [UnityTest]
         public IEnumerator ClientBoundaryToggleBuildsNearbyWallsAndUnsubscribes()
         {
-            const string Root = "Assets/Samples/AtlasNet Unity/0.1.0/00 Shared/";
+            const string Root = "Assets/Tests/Fixtures/00 Shared/";
             var player = AssetDatabase.LoadAssetAtPath<NetworkObject>(Root + "Prefabs/ScaleInterestPlayer.prefab");
             var list = AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>(Root + "Prefabs/ScaleNetworkPrefabs.asset");
             NetworkManager Create(string name)

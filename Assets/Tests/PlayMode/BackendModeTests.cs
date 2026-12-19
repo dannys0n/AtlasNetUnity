@@ -31,7 +31,7 @@ public sealed class BackendModeTests
         var manager = root.AddComponent<NetworkManager>();
         var settings = new SerializedObject(manager);
         settings.FindProperty("editorLoopback").boolValue = true;
-        const string prefabs = "Assets/Samples/AtlasNet Unity/0.1.0/00 Shared/Prefabs/";
+        const string prefabs = "Assets/Tests/Fixtures/00 Shared/Prefabs/";
         var player = AssetDatabase.LoadAssetAtPath<GameObject>(prefabs + "QuickStartPlayer.prefab");
         var registry = AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>(prefabs + "QuickStartPlayerNetworkPrefabs.asset");
         Assert.IsNotNull(player);

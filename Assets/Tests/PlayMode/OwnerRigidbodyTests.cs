@@ -23,7 +23,7 @@ namespace AtlasNetDemo.Tests
         [UnityTest] public IEnumerator HostAndWebSocketOwnersSimulateWithoutServerCompetition()=>Run(true);
         static IEnumerator Run(bool host)
         {
-            const string root="Assets/Samples/AtlasNet Unity/0.1.0/00 Shared/Prefabs/";
+            const string root="Assets/Tests/Fixtures/00 Shared/Prefabs/";
             // Spawn callbacks can enable an owner's camera before the next test frame.
             // Strip view references from the test template before any replicas are created.
             var source = AssetDatabase.LoadAssetAtPath<GameObject>(root + "ClientPhysicsPlayer.prefab");
