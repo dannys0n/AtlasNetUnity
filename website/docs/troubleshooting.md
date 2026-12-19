@@ -16,7 +16,7 @@ An imported old sample can retain stale references after a package update. Do no
 
 ## No input or missing-axis exceptions
 
-The sample uses legacy `UnityEngine.Input`. Enable Input Manager or Both under Active Input Handling, and restore missing named axes in Project Settings. The framework itself does not require legacy input; your custom motor may use another input system.
+Starter Kit and Client Prediction support the Input System and legacy input. For Native Soccer, select Both under Active Input Handling and restart the Editor if prompted.
 
 ## Clients spawn outside the map
 

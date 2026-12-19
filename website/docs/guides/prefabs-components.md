@@ -13,16 +13,16 @@ A basic setup can look like this:
 
 ```text
 Scene
-├── NetworkManager + sample DemoLauncher
-└── LocalDebugView (optional local-only sample prefab)
+├── AtlasNetManager (NetworkManager, AtlasNetTransport)
+└── Plane, Main Camera and Directional Light
 
 Player prefab root
 ├── NetworkObject
 ├── CharacterController
-├── Your movement/look NetworkBehaviours
+├── OwnerMovement
 ├── NetworkTransform
 ├── NetworkInterestSource (optional local-worker interest)
-└── Visuals / aim pivot / camera
+└── Character (Animator)
 ```
 
 **Attach each `NetworkBehaviour` to the same GameObject as its `NetworkObject`.** The current runtime discovers behaviours on that object, not recursively through all children. Components such as `NetworkTransform` and `NetworkAnimator` can reference child targets from the root.
@@ -57,7 +57,8 @@ Putting a `NetworkObject` in a scene or calling ordinary `Instantiate` does not 
 | **AtlasNet Transport → Address / Port** | Client destination; defaults `127.0.0.1:7777` |
 | **Shard Inbox Budget (ms)** | Soft time limit for draining the Linux shard inbox per frame. Tick rate is configured separately. |
 | **Connection Approval** | When enabled, assign `NetworkManager.ConnectionApproval` before starting the session to decide whether to admit a player or spectator. |
-| **Editor Loopback** | Run a single in-process host in Play Mode |
+| **Editor Loopback** | Use a single in-process host in Play Mode. Disable to connect to AtlasNet. |
+| **Start Automatically** | Call `StartHost()` from the manager’s `Start()`. Disable to initialize gameplay or display a menu before starting manually. Player builds ignore both switches. |
 | **Backend Override** | Optional custom provider. When empty with Loopback off, the manager selects the AtlasNet adapter. |
 | **Prefab Settings → Default Player Prefab** | Optional automatically spawned player |
 | **Network Prefabs Lists** | Reusable `.asset` registrations for spawnable prefabs |

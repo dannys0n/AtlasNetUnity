@@ -5,7 +5,7 @@ description: Build and deploy Linux Unity shards and optional Web or Windows cli
 
 ## Prerequisites
 
-- Install AtlasNet Unity in a URP project, import **00 Shared** and **Native Soccer** from Package Manager, and import TMP Essential Resources.
+- Install AtlasNet Unity in a URP project, import **Native Soccer** from Package Manager, and import TMP Essential Resources.
 - Install Linux Dedicated Server build support. Add Web or Windows build support for the clients you want to build.
 - Install AWS CLI, Terraform, kubectl, and Docker with Linux containers available. Sign in with your AWS profile.
 - Obtain a compatible AtlasNet Linux x64 runtime for the Unity shard module. The package supplies build profiles, Docker recipes, and Terraform templates.

@@ -1,10 +1,10 @@
 # Get started with AtlasNet Unity
 
-Install `com.atlasnet.unity` from the package Git URL in the repository README. Import **00 Shared** before importing the gameplay samples.
+Install `com.atlasnet.unity` from the package Git URL in the repository README. Import only the samples you want. Each includes its own assets.
 
 ## Run locally in Play Mode
 
-Open **01 Client Authority** and choose **Start Local Host**. The sample NetworkManager prefab enables **Editor Loopback**. It runs one in-process host for gameplay, spawning, and RPC iteration without WSL, Docker, or a native process. Player builds ignore that switch. Use AtlasNet to test remote clients, spatial interest, and handoffs.
+Open **Starter Kit → Scenes → StarterKit** and press Play. The manager prefab enables **Editor Testing → Editor Loopback → Start Automatically**. Clear **Start Automatically** to call `StartHost()` yourself. It runs one in-process host for gameplay, spawning, and RPC iteration without WSL, Docker, or a native process. Player builds ignore that switch. Use AtlasNet to test remote clients, spatial interest, and handoffs.
 
 ## Connect to an AtlasNet world
 
@@ -12,7 +12,7 @@ Open **01 Client Authority** and choose **Start Local Host**. The sample Network
 2. Register the same network prefabs on the clients and the shard player builds. A Unity shard launched by AtlasNet starts as a server using the IPC arguments supplied by the shard module.
 3. Set **Address** and **Port** on **AtlasNet Transport** to the AtlasNet client endpoint, then call `StartClient()`. The bundled Windows client uses UDP. Browser builds use a WebSocket endpoint. Configure listeners in the AtlasNet deployment.
 
-The AtlasNet adapter currently supports the Unity shard connection, entity lifecycle, transform and Animator replication, variables, and routed entity RPCs. Named messages, client-requested spawning, and manual per-client visibility overrides remain unavailable with this adapter.
+The AtlasNet adapter currently supports the Unity shard connection, entity lifecycle, transform and Animator replication, variables, and routed entity RPCs. Named messages and client-requested spawning remain unavailable with this adapter.
 
 ## What gameplay code looks like
 
@@ -57,7 +57,7 @@ The IL post-processor currently supports instance `void` RPC methods on non-gene
 
 ## Deploy Native Soccer to AWS
 
-Import **00 Shared** and **Native Soccer** in Unity Package Manager, then open the AtlasNet Deployment window. The package supplies Soccer build-profile templates, Docker recipes, and Terraform configuration. On the first Terraform action the window copies missing configuration files into the project's `.atlasnet-deployment/terraform` directory. Existing local configuration and state stay in place.
+Import **Native Soccer** in Unity Package Manager, then open the AtlasNet Deployment window. The package supplies Soccer build-profile templates, Docker recipes, and Terraform configuration. On the first Terraform action the window copies missing configuration files into the project's `.atlasnet-deployment/terraform` directory. Existing local configuration and state stay in place.
 
 Install the Unity build modules you need, AWS CLI, Terraform, kubectl, and Docker. Sign in with an AWS CLI profile and select the directory containing the AtlasNet Linux x64 runtime binaries. Build the Linux server, optionally build the Web client, then follow the deployment window through validation, cluster creation, and deployment. The native server binaries and AWS credentials are supplied separately.
 

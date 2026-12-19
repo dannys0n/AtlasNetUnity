@@ -33,6 +33,6 @@ AtlasNet captures and restores the root position and rotation. Use `IsReplaying`
 
 ## Try it
 
-Use the bundled **09 Client Prediction** sample in a URP project. Open **09_ClientPrediction** for the stock controller or **09_CustomPrediction** for a dash with a reconciled cooldown. Select **Start Local Host** for a single-player Editor check. To test across a network, deploy the same scene on AtlasNet, disable Editor Loopback and select **Join as Client**.
+Import **Client Prediction** and open **Scenes/ClientPrediction**. Press Play and move with WASD. Compare PredictionInput with Starter Kit’s OwnerMovement. Loopback runs locally. Test corrections against a deployed shard.
 
-For the attribute-based API, derive from `AttributedPredictedBehaviour<TInput, TState>`. Mark the simulation method with `[Replicate]` and the state restoration method with `[Reconcile]`. Keep `ReadInput` and `CaptureReconcileState` as overrides. The custom dash sample shows how to include cooldowns in replay.
+For the attribute-based API, derive from `AttributedPredictedBehaviour<TInput, TState>`. Mark the simulation method with `[Replicate]` and the state restoration method with `[Reconcile]`. Keep `ReadInput` and `CaptureReconcileState` as overrides.
