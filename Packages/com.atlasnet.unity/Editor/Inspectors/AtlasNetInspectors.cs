@@ -37,11 +37,37 @@ namespace AtlasNet.Editor
             using (new EditorGUI.DisabledScope(Application.isPlaying && manager && manager.IsRunning))
             {
                 serializedObject.Update();
-                foreach (var name in new[] { "address", "port", "connectTimeout", "disconnectTimeout" })
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty(name));
+                EditorGUILayout.LabelField("Connection Data", EditorStyles.boldLabel);
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("address"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("port"));
+
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("Web Clients", EditorStyles.boldLabel);
+                var separate = serializedObject.FindProperty("overrideWebSocketEndpoint");
+                EditorGUILayout.PropertyField(separate, new GUIContent("Override WebSocket Endpoint",
+                    "Use a separate address for Web builds. Native clients retain the UDP endpoint above."));
+                if (separate.boolValue)
+                {
+                    using (new EditorGUI.IndentLevelScope())
+                    {
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("webSocketAddress"), new GUIContent("Address", "Host and optional proxy path, without scheme or port."));
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("webSocketPort"), new GUIContent("Port"));
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("useSecureWebSockets"), new GUIContent("Use Secure WebSockets", "Connect via wss. Requires a TLS endpoint."));
+                    }
+                }
+
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("Timeouts", EditorStyles.boldLabel);
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("connectTimeout"), new GUIContent("Connect Timeout (s)", "Wait for the handshake and initial session response."));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("disconnectTimeout"), new GUIContent("Disconnect Timeout (s)", "Zero disables the Unity inactivity watchdog. Ingress limits still apply."));
                 serializedObject.ApplyModifiedProperties();
             }
-            EditorGUILayout.HelpBox("Native clients use UDP. Browser clients use WebSockets. Timeouts are in seconds. Transport and ingress limits still apply.", MessageType.Info);
+            if (transport.OverrideWebSocketEndpoint)
+            {
+                try { _ = transport.WebSocketUrl; }
+                catch (System.ArgumentException error) { EditorGUILayout.HelpBox(error.Message, MessageType.Error); }
+            }
+            else EditorGUILayout.HelpBox("Browser clients use Connection Data. Enable the override when your WebSocket listener uses a different endpoint.", MessageType.None);
         }
     }
 

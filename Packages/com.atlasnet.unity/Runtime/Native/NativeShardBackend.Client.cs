@@ -127,7 +127,8 @@ public partial class NativeShardBackend
         accumulated = 0;
         nextCommand = 0;
 #if UNITY_WEBGL && !UNITY_EDITOR
-        transport.OpenWebSocket(manager.Address, manager.Port, admission, connectTimeout);
+        string url = settings ? settings.WebSocketUrl : AtlasNetTransport.BuildWebSocketUrl(manager.Address, manager.Port);
+        transport.OpenWebSocket(url, admission, connectTimeout);
 #else
         string endpoint = $"{manager.Address}:{manager.Port}";
         new Thread(() => transport.Run(endpoint, admission)) { IsBackground = true, Name = "AtlasNet native client" }.Start();

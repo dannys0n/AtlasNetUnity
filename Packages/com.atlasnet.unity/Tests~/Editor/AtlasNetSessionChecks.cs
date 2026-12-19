@@ -60,6 +60,20 @@ public static class AtlasNetSessionChecks
         Require(m.UsesEditorLoopback && NetworkManager.Singleton==m,"Manager initialization");
         m.NetworkTransport.SetConnectionData("localhost", 5919);
         Require(m.Port==5919 && m.Address=="localhost","Transport endpoint");
+        var endpoint = m.NetworkTransport;
+        Require(!endpoint.OverrideWebSocketEndpoint && endpoint.WebSocketUrl=="ws://localhost:5919/", "Default WebSocket endpoint");
+        endpoint.SetWebSocketEndpoint("play.example.com/socket",443,true);
+        Require(endpoint.WebSocketUrl=="wss://play.example.com/socket" && m.Port==5919 && m.Address=="localhost", "Separate secure endpoint");
+        try { endpoint.SetWebSocketEndpoint("https://play.example.com",5921,false); throw new Exception("Accepted TLS mismatch"); }
+        catch (ArgumentException) { }
+        Require(endpoint.WebSocketUrl=="wss://play.example.com/socket", "Invalid override changed endpoint");
+        endpoint.SetWebSocketEndpoint("localhost",5921,false);
+        Require(endpoint.WebSocketUrl=="ws://localhost:5921/", "Local WebSocket endpoint");
+        endpoint.SetConnectionData("https://play.example.com/game",443);
+        Require(endpoint.WebSocketUrl=="ws://localhost:5921/", "Override precedence");
+        endpoint.ClearWebSocketEndpoint();
+        Require(endpoint.WebSocketUrl=="wss://play.example.com/game", "Shared HTTPS endpoint");
+        endpoint.SetConnectionData("localhost",5919);
         try { m.StartHost(); throw new Exception("Approval did not fail closed"); } catch(InvalidOperationException) { }
         Require(!m.IsRunning,"Rejected client started");
         m.ConnectionData = new byte[]{7};
@@ -105,6 +119,8 @@ public static class AtlasNetSessionChecks
         m.ConnectionApproval=(id,data)=>data.Length==1 && data[0]==7;
         m.StartHost();
         Require(m.LocalPlayer && m.LocalPlayer.IsLocalPlayer && m.LocalPlayer.IsPlayerObject,"Player lifecycle");
+        try { endpoint.SetWebSocketEndpoint("localhost",5921,false); throw new Exception("Changed active endpoint"); }
+        catch (InvalidOperationException) { }
         Require(prefab.SpawnAsPlayerObject(m.LocalSession)==m.LocalPlayer && m.SpawnedCount==1,"Duplicate player");
         var nt=m.LocalPlayer.GetComponent<NetworkTransform>();
         nt.Teleport(Vector3.one,Quaternion.identity, Vector3.one);

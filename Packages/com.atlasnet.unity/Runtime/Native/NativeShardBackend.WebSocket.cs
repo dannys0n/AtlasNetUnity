@@ -35,20 +35,9 @@ public partial class NativeShardBackend
             [In, Out] byte[] buffer, int offset, int count);
         [DllImport("__Internal")] private static extern int AtlasNetWebSocketSend(byte[] buffer, int count);
 
-        public void OpenWebSocket(string address, int port, byte[] admission, int timeout)
+        public void OpenWebSocket(string url, byte[] admission, int timeout)
         {
-            if (!address.Contains("://")) address = "ws://" + address;
-            if (!Uri.TryCreate(address, UriKind.Absolute, out Uri endpoint) ||
-                (endpoint.Scheme != "http" && endpoint.Scheme != "https" &&
-                 endpoint.Scheme != "ws" && endpoint.Scheme != "wss"))
-                throw new ArgumentException("Enter a WebSocket host or URL.");
-
-            var url = new UriBuilder(endpoint)
-            {
-                Scheme = endpoint.Scheme == "https" || endpoint.Scheme == "wss" ? "wss" : "ws",
-                Port = port
-            };
-            if (AtlasNetWebSocketOpen(url.Uri.AbsoluteUri) != 1)
+            if (AtlasNetWebSocketOpen(url) != 1)
                 throw new IOException("Unable to open the AtlasNet WebSocket.");
             this.admission = admission;
             handshakeDeadline = Time.realtimeSinceStartupAsDouble + timeout;
