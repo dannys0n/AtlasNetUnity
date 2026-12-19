@@ -51,6 +51,30 @@ namespace AtlasNet
         [SerializeField] private Axes rotationAxes = new();
         [SerializeField] private Axes scaleAxes = new();
 
+        [SerializeField, Tooltip("Pack only changed channels in native transform updates. Requires matching client builds.")]
+        private bool compactDeltas;
+        [SerializeField, Tooltip("Pack normalized quaternion components as four signed 16-bit values.")]
+        private bool useQuaternionCompression;
+        [SerializeField, Tooltip("Half precision position and scale. Use full precision in large worlds.")]
+        private bool useHalfFloatPrecision;
+        [SerializeField, Tooltip("Use sequenced state delivery. Disable for reliable individual transform messages.")]
+        private bool useUnreliableDeltas = true;
+        [SerializeField] private bool usePositionSlerp;
+        public bool CompactDeltas { get => compactDeltas; set => compactDeltas = value; }
+        public bool UseQuaternionCompression { get => useQuaternionCompression; set => useQuaternionCompression = value; }
+        public bool UseHalfFloatPrecision { get => useHalfFloatPrecision; set => useHalfFloatPrecision = value; }
+        public bool UseUnreliableDeltas { get => useUnreliableDeltas; set => useUnreliableDeltas = value; }
+        public bool UsePositionSlerp { get => usePositionSlerp; set => usePositionSlerp = value; }
+        public bool SyncPositionX { get => positionAxes.x; set => positionAxes.x = value; }
+        public bool SyncPositionY { get => positionAxes.y; set => positionAxes.y = value; }
+        public bool SyncPositionZ { get => positionAxes.z; set => positionAxes.z = value; }
+        public bool SyncRotAngleX { get => rotationAxes.x; set => rotationAxes.x = value; }
+        public bool SyncRotAngleY { get => rotationAxes.y; set => rotationAxes.y = value; }
+        public bool SyncRotAngleZ { get => rotationAxes.z; set => rotationAxes.z = value; }
+        public bool SyncScaleX { get => scaleAxes.x; set => scaleAxes.x = value; }
+        public bool SyncScaleY { get => scaleAxes.y; set => scaleAxes.y = value; }
+        public bool SyncScaleZ { get => scaleAxes.z; set => scaleAxes.z = value; }
+
         private Vector3 lastSentPosition, lastSentScale;
         private Quaternion lastSentRotation;
         private Vector3 lastReceivedPosition;
@@ -66,11 +90,11 @@ namespace AtlasNet
         public bool SyncPosition => syncPosition;
         public bool SyncRotation => syncRotation;
         public bool InLocalSpace => inLocalSpace;
-        public bool Interpolate => interpolate;
+        public bool Interpolate { get => interpolate; set { interpolate = value; ResetPose(); } }
         public bool InterpolateOwner => interpolateOwner;
-        public float PositionThreshold => positionThreshold;
-        public float RotAngleThreshold => rotationThreshold;
-        public float ScaleThreshold => scaleThreshold;
+        public float PositionThreshold { get => positionThreshold; set => positionThreshold = Mathf.Max(0, value); }
+        public float RotAngleThreshold { get => rotationThreshold; set => rotationThreshold = Mathf.Max(0, value); }
+        public float ScaleThreshold { get => scaleThreshold; set => scaleThreshold = Mathf.Max(0, value); }
         public bool SyncScale => syncScale;
         public TransformWriter ScaleWriter => scaleWriter;
         internal Transform Target => target != null ? target : transform;
@@ -145,7 +169,7 @@ namespace AtlasNet
                 (double)Mathf.Max(interpolationBufferTicks, SendIntervalTicks * 2) / NetworkManager.TickRate;
             if (positionBuffered)
             {
-                Position = positions.Evaluate(displayTime);
+                Position = positions.Evaluate(displayTime, usePositionSlerp ? Vector3.Slerp : Vector3.Lerp);
                 positionBuffered = positions.HasPending(displayTime);
             }
             if (rotationBuffered)
@@ -158,6 +182,19 @@ namespace AtlasNet
                 Scale = scales.Evaluate(displayTime);
                 scaleBuffered = scales.HasPending(displayTime);
             }
+        }
+
+        /// <summary>Move server-written channels immediately in the configured transform space.</summary>
+        public void Teleport(Vector3 position, Quaternion rotation, Vector3 scale)
+        {
+            if (!HasAuthority) throw new System.InvalidOperationException("Teleport requires simulation authority.");
+            byte flags = 0;
+            if (syncPosition && positionWriter == TransformWriter.Server) { Position = position; flags |= 1; }
+            if (syncRotation && rotationWriter == TransformWriter.Server) { Rotation = rotation; flags |= 2; }
+            if (syncScale && scaleWriter == TransformWriter.Server) { Scale = scale; flags |= 4; }
+            if (flags == 0) throw new System.InvalidOperationException("No server-written channels are enabled.");
+            ResetPose();
+            NetworkManager.SendTransform(this, (byte)(flags | 8), Position, Rotation, Scale);
         }
 
         public override void OnNetworkTick()

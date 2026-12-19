@@ -685,7 +685,9 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         var obj = component.NetworkObject;
         if (!CanSimulate(obj)) return;
         bool scaleMotion = UsesSpatialPoseBatch(obj);
-        if (batchBroadcastPoses && !scaleInterestEnabled && !scaleMotion)
+        bool stream = component.UseUnreliableDeltas && (flags & 8) == 0;
+        bool batch = stream && !component.CompactDeltas && !component.UseHalfFloatPrecision && !component.UseQuaternionCompression;
+        if (batch && batchBroadcastPoses && !scaleInterestEnabled && !scaleMotion)
         {
             QueueScalePose(new ScalePose(obj, component.BehaviourIndex, flags, position, rotation, scale));
             return;
@@ -693,9 +695,9 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         const uint observerRate = 20;
         uint tickRate = (uint)manager.TickRate;
         ulong phasedTick = (ulong)Tick + ScaleSendPhase(obj.EntityId, tickRate);
-        if (scaleMotion && phasedTick * observerRate / tickRate ==
+        if (stream && scaleMotion && phasedTick * observerRate / tickRate ==
             (phasedTick - 1) * observerRate / tickRate) return;
-        if (scaleMotion && scaleInterestEnabled)
+        if (batch && scaleMotion && scaleInterestEnabled)
         {
             QueueScalePose(new ScalePose(obj, component.BehaviourIndex, flags, position, rotation, scale));
             return;
@@ -703,12 +705,9 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         using var writer = new NetWriter();
         WriteEntityHeader(writer, obj);
         writer.Write(component.BehaviourIndex);
-        writer.Write(flags);
-        writer.Write(position);
-        writer.Write(rotation);
-        if ((flags & 4) != 0) writer.Write(scale);
+        AtlasNet.Native.TransformDelta.Write(writer, component, flags, position, rotation, scale);
         writer.Write(Tick);
-        Publish(obj, TransformSignal, writer, stateStream: true, spatialRadius: scaleMotion ? ScaleInterestRadius : 0);
+        Publish(obj, TransformSignal, writer, stateStream: stream, spatialRadius: scaleMotion ? ScaleInterestRadius : 0);
     }
 
     public void SendAnimator(NetworkAnimator component, byte[] payload)

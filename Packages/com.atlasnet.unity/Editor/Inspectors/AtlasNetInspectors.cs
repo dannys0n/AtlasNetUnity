@@ -215,6 +215,10 @@ namespace AtlasNet.Editor
 
                 Heading("Delivery");
                 Field("sendIntervalTicks", "Send Interval (Ticks)");
+                Field("useUnreliableDeltas", "Use Unreliable Deltas");
+                Field("compactDeltas", "Compact Deltas");
+                Field("useQuaternionCompression", "Use Quaternion Compression");
+                Field("useHalfFloatPrecision", "Use Half Float Precision");
                 Heading("Configurations");
                 Field("inLocalSpace", "In Local Space");
                 Field("interpolate", "Interpolate");
@@ -222,6 +226,7 @@ namespace AtlasNet.Editor
                 {
                     using (new EditorGUI.IndentLevelScope())
                     {
+                        Field("usePositionSlerp", "Slerp Position");
                         Field("interpolateOwner", "Interpolate Owner");
                         Field("interpolationBufferTicks", "Interpolation Buffer (Ticks)");
                         if (AnyEnabled(syncPosition))

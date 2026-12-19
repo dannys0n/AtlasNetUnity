@@ -488,13 +488,16 @@ public partial class NativeShardBackend
                 if (!NativeReplicationSamples.TryReadTransformTick(reader.UnreadSpan, out var transformTick))
                     throw new IOException("Invalid replica transform.");
                 byte flags = reader.ReadByte();
-                Vector3 position = reader.ReadVector3();
-                Quaternion rotation = reader.ReadQuaternion();
-                Vector3 scale = (flags & 4) != 0 ? reader.ReadVector3() : default;
+                bool compact = (flags & TransformDelta.Compact) != 0;
+                Vector3 position = !compact || (flags & 1) != 0 ? TransformDelta.ReadVector(reader, flags) : default;
+                Quaternion rotation = !compact || (flags & 2) != 0 ? TransformDelta.ReadRotation(reader, flags) : default;
+                Vector3 scale = (flags & 4) != 0 ? TransformDelta.ReadVector(reader, flags) : default;
+                bool teleport = (flags & TransformDelta.Snap) != 0;
+                flags &= 7;
                 uint poseTick = transformTick ?? instance;
-                flags = AcceptPoseChannels(entity, behaviour, flags, poseTick);
+                flags = AcceptPoseChannels(entity, behaviour, flags, poseTick, teleport);
                 if (flags != 0)
-                    manager.DispatchBackendTransform(entity, behaviour, flags, position, rotation, scale, snapPose);
+                    manager.DispatchBackendTransform(entity, behaviour, flags, position, rotation, scale, snapPose || teleport);
                 break;
             case AnimatorSignal:
                 byte[] animation = reader.ReadBytes();
@@ -584,12 +587,12 @@ public partial class NativeShardBackend
         _ => byte.MaxValue
     };
 
-    private byte AcceptPoseChannels(EntityId entity, byte behaviour, byte flags, uint tick)
+    private byte AcceptPoseChannels(EntityId entity, byte behaviour, byte flags, uint tick, bool allowSameTick = false)
     {
         if ((flags & ~7) != 0) throw new IOException("Invalid transform channels.");
         byte accepted = 0;
         for (byte channel = 1; channel <= 4; channel <<= 1)
-            if ((flags & channel) != 0 && AcceptStateSample(entity, TransformSignal, behaviour, tick, channel: channel))
+            if ((flags & channel) != 0 && AcceptStateSample(entity, TransformSignal, behaviour, tick, allowSameTick, channel))
                 accepted |= channel;
         return accepted;
     }
