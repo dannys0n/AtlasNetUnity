@@ -4,6 +4,29 @@ using UnityEngine;
 
 namespace AtlasNet.Editor
 {
+    [CustomEditor(typeof(NetworkDiagnostics))]
+    internal sealed class NetworkDiagnosticsEditor : UnityEditor.Editor
+    {
+        public override bool RequiresConstantRepaint() => Application.isPlaying;
+        public override void OnInspectorGUI()
+        {
+            var d = (NetworkDiagnostics)target;
+            EditorGUILayout.LabelField("Client traffic", $"{d.ReceivedKiBPerSecond:F1} KiB/s in, {d.SentKiBPerSecond:F1} KiB/s out");
+            EditorGUILayout.LabelField("Round Trip", d.RoundTripMilliseconds < 0 ? "Unavailable" : $"{d.RoundTripMilliseconds:F0} ms");
+            EditorGUILayout.LabelField("Local Replicas", d.Replicas.ToString());
+        }
+    }
+
+    [CustomEditor(typeof(NetworkSimulator))]
+    internal sealed class NetworkSimulatorEditor : UnityEditor.Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            EditorGUILayout.HelpBox("Simulates inbound client signals after transport in Play Mode and development builds. Attach before connecting.", MessageType.Info);
+            DrawDefaultInspector();
+        }
+    }
+
     [CustomEditor(typeof(AtlasNetTransport))]
     internal sealed class AtlasNetTransportEditor : UnityEditor.Editor
     {

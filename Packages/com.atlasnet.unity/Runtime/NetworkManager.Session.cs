@@ -23,6 +23,7 @@ namespace AtlasNet
         private bool forceSamePrefabs = true;
         [SerializeField, Tooltip("Require a ConnectionApproval callback before spawning any player or spectator.")]
         private bool connectionApproval;
+        public long ClientBytesReceived { get; internal set; }
         public int ProtocolVersion => protocolVersion;
         public bool ForceSamePrefabs => forceSamePrefabs;
         public NetworkTime LocalTime => new(Tick, TickRate);

@@ -35,6 +35,7 @@ public partial class NativeShardBackend
     private uint pendingPingId;
     private double pingSentAt;
     private double nextPingAt;
+    private NetworkSimulator simulator;
     private double lastIncomingAt;
     private int connectTimeout, idleTimeout;
     private float roundTripMilliseconds = -1;
@@ -106,6 +107,10 @@ public partial class NativeShardBackend
         if (IsRunning) throw new InvalidOperationException("An AtlasNet session is already running.");
         ValidateRegistry();
         manager.ResetConnectionDiagnostics();
+        manager.ClientBytesReceived = 0;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        simulator = manager.GetComponent<NetworkSimulator>();
+#endif
         var settings = manager.NetworkTransport;
         connectTimeout = settings ? settings.ConnectTimeout : 30;
         idleTimeout = settings ? settings.DisconnectTimeout : 30;
@@ -136,6 +141,7 @@ public partial class NativeShardBackend
 #endif
         }
         client = null;
+        simulator?.Clear();
         hiddenReplicas.Clear();
         removedEntities.Clear();
         visibleScaleEntities.Clear();
@@ -194,6 +200,9 @@ public partial class NativeShardBackend
 #endif
 
         double now = Time.realtimeSinceStartupAsDouble;
+        if (simulator)
+            while (simulator.TryReceive(now, out var delayed))
+                ReceiveClientSignal(delayed, simulated: true);
         bool joining = LocalSession.Value == 0;
         int timeout = joining ? connectTimeout : idleTimeout;
         if (timeout > 0 && now - lastIncomingAt >= timeout)
@@ -315,7 +324,7 @@ public partial class NativeShardBackend
         return packet;
     }
 
-    private void ReceiveClientSignal(byte[] packet, bool snapPose = false, int offset = 0, int length = -1)
+    private void ReceiveClientSignal(byte[] packet, bool snapPose = false, int offset = 0, int length = -1, bool simulated = false)
     {
         bool borrowed = length >= 0;
         if (!borrowed) length = packet.Length;
@@ -328,12 +337,22 @@ public partial class NativeShardBackend
         reader.ReadUInt();
         if (reader.ReadUInt() != length - HeaderSize)
             throw new IOException("Invalid AtlasNet packet size.");
-        lastIncomingAt = Time.realtimeSinceStartupAsDouble;
+        if (!simulated)
+        {
+            lastIncomingAt = Time.realtimeSinceStartupAsDouble;
+            manager.ClientBytesReceived += length;
+        }
         if (instruction != 7) return;
         uint signal = reader.ReadUInt();
         uint instance = reader.ReadUInt();
         if (reader.ReadUInt() != length - HeaderSize - 12)
             throw new IOException("Invalid AtlasNet signal size.");
+        if (simulator && !simulated && !snapPose)
+        {
+            const int maskIndex = HeaderSize + 12 + 20 + 1;
+            bool canDrop = signal == TransformSignal && length > maskIndex && (packet[offset + maskIndex] & TransformDelta.Snap) == 0;
+            if (simulator.Enqueue(lastIncomingAt, packet, offset, length, canDrop)) return;
+        }
         if (signal == ScalePoseBatchSignal)
         {
             if (LocalSession.Value != 0) ReceiveScalePoseBatch(reader, snapPose);
