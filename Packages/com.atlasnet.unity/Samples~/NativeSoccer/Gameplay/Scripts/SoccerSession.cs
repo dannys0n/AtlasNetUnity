@@ -39,7 +39,6 @@ namespace AtlasNet.Samples.Soccer
 
         void Awake()
         {
-            Application.runInBackground = true;
             manager.PlayerSpawnPosition = s => { int index = SoccerPlayer.RosterIndex(manager, s); return new Vector3((index & 1) == 0 ? -15 : 15, 0, (index / 2 % 5 - 2) * 3f); };
             BuildHud(); view = Camera.main;
         }

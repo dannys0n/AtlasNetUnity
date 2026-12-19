@@ -12,7 +12,6 @@ public sealed class DemoLauncher : MonoBehaviour
     [SerializeField, HideInInspector] private NetworkObject playerPrefab; // Older imported samples stored this here.
     private string error;
     private string joinAddress,joinPort;
-    private int joinTransport;
     private EntityId? extra;
     private bool animationDemo;
     [NonSerialized] private GUIStyle waveStyle;
@@ -25,11 +24,9 @@ public sealed class DemoLauncher : MonoBehaviour
 
     private void Awake()
     {
-        Application.runInBackground = true;
         animationDemo=SceneManager.GetActiveScene().name.Contains("AnimatorSync");
         if (manager == null) manager = GetComponent<NetworkManager>();
         joinAddress=manager.Address;joinPort=manager.Port.ToString();
-        joinTransport=Application.platform==RuntimePlatform.WebGLPlayer?1:(int)manager.ClientConnection;
         bool crossServer = SceneManager.GetActiveScene().name.Contains("Authority") ||
             SceneManager.GetActiveScene().name == "04_Physics";
         manager.PlayerSpawnPosition = crossServer
@@ -49,7 +46,6 @@ public sealed class DemoLauncher : MonoBehaviour
         {
             if(arg.StartsWith("-atlas-address=",StringComparison.Ordinal))joinAddress=arg.Substring("-atlas-address=".Length);
             if(arg.StartsWith("-atlas-port=",StringComparison.Ordinal))joinPort=arg.Substring("-atlas-port=".Length);
-            if(arg.StartsWith("-atlas-transport=",StringComparison.Ordinal)&&Enum.TryParse<ClientTransport>(arg.Substring("-atlas-transport=".Length),true,out var transport))joinTransport=(int)transport;
             if (!arg.StartsWith("-atlas-scene=", StringComparison.Ordinal)) continue;
             string scene = arg.Substring("-atlas-scene=".Length);
             if (SceneManager.GetActiveScene().name != scene)
@@ -89,7 +85,7 @@ public sealed class DemoLauncher : MonoBehaviour
             if(!manager.IsRunning)
             {
                 if(!int.TryParse(joinPort,out int value))throw new ArgumentException("Enter a valid port.");
-                manager.ConfigureConnection(joinAddress,value,(ClientTransport)joinTransport,manager.ServerConnection);
+                manager.ConfigureConnection(joinAddress,value);
             }
             action(); error = null;
         }
@@ -165,10 +161,8 @@ public sealed class DemoLauncher : MonoBehaviour
             }
             GUILayout.Label("Server address / port");
             joinAddress=GUILayout.TextField(joinAddress);joinPort=GUILayout.TextField(joinPort);
-            if(Application.platform==RuntimePlatform.WebGLPlayer){joinTransport=1;GUILayout.Label("Browser: WebSocket / TCP");}
-            else joinTransport=GUILayout.Toolbar(joinTransport,new[]{"UDP","WebSocket","TCP"});
+            GUILayout.Label(Application.platform == RuntimePlatform.WebGLPlayer ? "WebSocket" : "Native UDP");
             if (GUILayout.Button("Join as Client")) StartSafely(manager.StartClient);
-            if (advancedDiagnostics && GUILayout.Button("Start Shard Worker")) StartSafely(manager.StartWorker);
         }
         else
         {

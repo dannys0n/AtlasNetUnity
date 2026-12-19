@@ -47,7 +47,6 @@ public sealed class BackendSmokeLauncher : MonoBehaviour
         showRegions = useSharedSoccerCamera;
         if (TryGetComponent(out AtlasNet.Samples.Soccer.SoccerSession soccer))
             soccer.UseExternalConnection = true;
-        Application.runInBackground = true;
         if (overviewCamera)
         {
             overviewPosition = overviewCamera.transform.position;

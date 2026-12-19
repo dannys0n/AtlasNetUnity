@@ -18,7 +18,6 @@ namespace AtlasNet.Samples
 
         private void Awake()
         {
-            Application.runInBackground = true;
             manager.PlayerSpawnPosition = session => new Vector3((float)(session.Value % 4) * 2 - 3, 1, -4);
         }
 
@@ -90,7 +89,6 @@ namespace AtlasNet.Samples
                     port = GUILayout.TextField(port, GUILayout.Width(65));
                     GUILayout.EndHorizontal();
                     if (GUILayout.Button("Join as Client")) StartSession(manager.StartClient);
-                    if (GUILayout.Button("Start Shard Worker")) StartSession(manager.StartWorker);
                 }
             }
             if (!string.IsNullOrEmpty(error)) GUILayout.Label(error);
