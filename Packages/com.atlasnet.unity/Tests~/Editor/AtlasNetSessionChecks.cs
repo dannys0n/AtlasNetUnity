@@ -135,13 +135,40 @@ public static class AtlasNetSessionChecks
             var packet=NativeShardBackend.EncodeClientPacket(7,1,frame.ToArray());
             typeof(NativeShardBackend).GetMethod("ReceiveClientSignal",internalMethod).Invoke(adapter,new object[]{packet,false,0,-1,false});
         }
-        Packet(NativeShardBackend.SessionSignal,w=>{w.Write(11ul);w.Write((byte)0);w.Write(111ul);w.Write((byte)0);w.WriteRaw(body.ToArray());});
+        Packet(NativeShardBackend.SessionSignal,w=>{w.Write(11ul);w.Write((byte)8);w.Write(111ul);w.Write((byte)0);w.WriteRaw(body.ToArray());});
         Require(m.IsConnectedClient,"Native admission");
         void Header(NetWriter w){w.Write(123ul);w.Write(2ul);w.Write(1u);}
         void SpawnRemote()=>Packet(NativeShardBackend.SnapshotSignal,w=>{
              Header(w); w.Write(prefab.PrefabId);w.Write(12ul);w.Write(Vector3.zero);w.Write(Quaternion.identity);w.WriteBytes(snapshot);w.Write(3u);});
+        m.ClientReplicaFilter = (candidate, id, owner) =>
+            candidate != prefab || id.Value != 123 || owner.Value != 12;
+        SpawnRemote();
+        Require(m.SpawnedCount==0,"Filtered replica created");
+        m.ClientReplicaFilter = null;
         SpawnRemote();
         Require(m.SpawnedCount==1,"Native snapshot");
+        var target=m.GetPlayerObject(new SessionId(12));
+        var receiveOwned=typeof(NativeShardBackend).GetMethod("ReceiveOwnedCommand",internalMethod);
+        using var wrongOwner=new NetWriter();
+        wrongOwner.Write(11ul);
+        wrongOwner.Write((byte)0);
+        wrongOwner.Write(777u);
+        receiveOwned.Invoke(adapter,new object[]{target,wrongOwner.ToArray()});
+        receiveOwned.Invoke(adapter,new object[]{target,Array.Empty<byte>()});
+        Require(m.IsConnectedClient,"Invalid forwarding changed the session");
+        var sendOwned=typeof(NativeShardBackend).GetMethod("SendOwnedCommand",internalMethod);
+        sendOwned.Invoke(adapter,new object[]{new AtlasNet.EntityId(999), (byte)3, 456u,
+            (Action<NetWriter>)(w=>w.Write(1234u)),NetworkDelivery.UnreliableSequenced});
+        var client=clientField.GetValue(adapter);
+        var outgoing=(System.Collections.Concurrent.ConcurrentQueue<byte[]>)client.GetType().GetField("Outgoing").GetValue(client);
+        Require(outgoing.TryDequeue(out _) && outgoing.Count==1,"Ready and routed commands");
+        Require(outgoing.TryDequeue(out var encoded),"Owned command queued");
+        using var command=new NetReader(encoded);
+        command.ReadRawBytes(21 + 15);
+        Require(command.ReadByte()==byte.MaxValue && command.ReadUInt()==0x415510,"Routing marker");
+        using var nested=new NetReader(command.ReadBytes());
+        Require(nested.ReadULong()==999 && nested.ReadByte()==3 && nested.ReadUInt()==456 &&
+            nested.ReadUInt()==1234 && !nested.HasRemaining,"Owned entity command body");
         Packet(NativeShardBackend.TransformSignal,w=>{
              Header(w); w.Write((byte)0);
              var tr=m.GetPlayerObject(new SessionId(12)).GetComponent<NetworkTransform>();

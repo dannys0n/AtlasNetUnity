@@ -73,6 +73,14 @@ The manager uses a transport on the same GameObject. For older scenes, select **
 - Add **Network Diagnostics** for client throughput, round trip and replica counts. Add **Network Simulator** before connecting to delay incoming Unity signals in Play Mode or development clients. Loss affects individual transform updates only. These settings cannot reproduce transport handshake failures or bandwidth limits.
 - Use `Shutdown()` to stop. For Linux workers with the default provider, the manager starts when the shard module supplies both IPC arguments. Custom providers own their own startup.
 
+## Additional owned objects
+
+A session can own a player and other entities, such as a vehicle. Call an authority RPC on the intended owned object. The admission shard checks the controlling session and routes the call to the current simulation shard, which checks ownership again. The receiver gets the original sender. Deploy matching Unity shard and client builds. Older servers cannot route secondary objects through this path.
+
+Use `ClientReplicaFilter` to defer creation of remote replicas on a native-backed client. The callback receives the registered prefab, entity ID, and owner session. Returning false defers creation until a later snapshot. Locally owned objects and existing replicas are unaffected. Backend interest still determines what crosses the network.
+
+**Shard Inbox Budget (ms)** limits time spent draining queued frames before simulation, with a default of 4 ms. A frame already being processed can exceed that time. Transport queues pause reads at capacity. This can increase latency during sustained overload.
+
 ## Choosing a transform setup
 
 Use one writer per channel. The default split lets the server move a character while its owner turns to aim. For a server-driven object, set both writers to Server. Scale is local and disabled by default. Call `Teleport(position, rotation, scale)` on the simulation authority to snap server-written channels. Owner-written channels stay under owner control.

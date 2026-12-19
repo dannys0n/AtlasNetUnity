@@ -1,9 +1,9 @@
 # 09 Client Prediction
 
-Open
-**09_ClientPrediction**. In Play Mode, select **Host**. In a second Editor instance
-or standalone player running the same scene, select **Join** using the host's
-address and port. Use WASD to move, Left Shift to sprint, and Space to jump.
+Open **09_ClientPrediction**. In Play Mode, select **Start Local Host**.
+Editor Loopback runs one local player. For a remote test, deploy the matching
+scene on AtlasNet, turn off Editor Loopback, and choose **Join as Client**.
+Use WASD to move, Left Shift to sprint, and Space to jump.
 The scene includes a wall and steps for testing collision and correction.
 
 To reuse the prefab, assign it as the Network Manager's player prefab and add
