@@ -2,6 +2,10 @@
 
 Install `com.atlasnet.unity` from the package Git URL in the repository README. Import only the samples you want. Each includes its own assets.
 
+## Browse the API
+
+Import **Developer Reference** and open **Scenes/DeveloperReference**. Expand the inactive root to inspect components and attached C# examples. The sample README indexes the seven topics. The scene does not start a session.
+
 ## Run locally in Play Mode
 
 Open **Starter Kit → Scenes → StarterKit** and press Play. The manager prefab enables **Editor Testing → Editor Loopback → Start Automatically**. Clear **Start Automatically** to call `StartHost()` yourself. It runs one in-process host for gameplay, spawning, and RPC iteration without WSL, Docker, or a native process. Player builds ignore that switch. Use AtlasNet to test remote clients, spatial interest, and handoffs.

@@ -7,7 +7,8 @@
       "dependencies": {
         "com.unity.nuget.mono-cecil": "1.11.6",
         "com.unity.transport": "6.6.0",
-        "com.unity.nuget.newtonsoft-json": "3.2.2"
+        "com.unity.nuget.newtonsoft-json": "3.2.2",
+        "com.unity.ugui": "2.0.0"
       }
     },
     "com.unity.ai.navigation": {

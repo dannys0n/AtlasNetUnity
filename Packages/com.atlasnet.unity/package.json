@@ -1,7 +1,7 @@
 {
   "name": "com.atlasnet.unity",
   "displayName": "AtlasNet Unity",
-  "version": "0.5.0-pre.4",
+  "version": "0.5.0",
   "unity": "6000.0",
   "description": "Unity networking for AtlasNet shards with an in-editor loopback mode.",
   "author": {
@@ -28,6 +28,11 @@
       "displayName": "Native Soccer",
       "path": "Samples~/NativeSoccer",
       "description": "Deploy a Linux shard and join from Windows or Web. Requires URP and TMP Essential Resources."
+    },
+    {
+      "displayName": "Developer Reference",
+      "path": "Samples~/DeveloperReference",
+      "description": "Browse inactive component setups and open example scripts in the Inspector. No session or server required."
     }
   ]
 }

@@ -1,0 +1,137 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &6376225219921865187
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8582916084889489784}
+  - component: {fileID: 5163603454678642588}
+  - component: {fileID: 9165546036524620224}
+  - component: {fileID: 2183340780511945157}
+  - component: {fileID: 6137385378818492416}
+  m_Layer: 0
+  m_Name: 04 Server physics
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+--- !u!4 &8582916084889489784
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6376225219921865187}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &5163603454678642588
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6376225219921865187}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1000000000000000000000000000001, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkObject
+  prefabId: 
+--- !u!114 &9165546036524620224
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6376225219921865187}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1000000000000000000000000000003, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkTransform
+  target: {fileID: 0}
+  inLocalSpace: 0
+  syncPosition: 1
+  syncRotation: 1
+  syncScale: 0
+  scaleWriter: 0
+  positionWriter: 0
+  rotationWriter: 0
+  sendIntervalTicks: 1
+  positionThreshold: 0.001
+  rotationThreshold: 0.1
+  scaleThreshold: 0.001
+  interpolate: 1
+  interpolateOwner: 1
+  interpolationBufferTicks: 3
+  snapOnLargeMove: 0
+  snapDistance: 5
+  positionAxes:
+    x: 1
+    y: 1
+    z: 1
+  rotationAxes:
+    x: 1
+    y: 1
+    z: 1
+  scaleAxes:
+    x: 1
+    y: 1
+    z: 1
+  compactDeltas: 0
+  useQuaternionCompression: 0
+  useHalfFloatPrecision: 0
+  useUnreliableDeltas: 1
+  usePositionSlerp: 0
+--- !u!54 &2183340780511945157
+Rigidbody:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6376225219921865187}
+  serializedVersion: 5
+  m_Mass: 1
+  m_LinearDamping: 0
+  m_AngularDamping: 0.05
+  m_CenterOfMass: {x: 0, y: 0, z: 0}
+  m_InertiaTensor: {x: 1, y: 1, z: 1}
+  m_InertiaRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ImplicitCom: 1
+  m_ImplicitTensor: 1
+  m_UseGravity: 1
+  m_IsKinematic: 0
+  m_Interpolate: 0
+  m_Constraints: 0
+  m_CollisionDetection: 0
+--- !u!114 &6137385378818492416
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6376225219921865187}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c34e53bf65444f729b2addfc7b658c9b, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkRigidbody
+  maxRemotePushSpeed: 3
+  maxRemotePushForce: 30
