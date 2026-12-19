@@ -25,6 +25,8 @@ namespace AtlasNet
         private float positionThreshold = 0.001f;
         [SerializeField, Min(0), Tooltip("Minimum rotation change since the last rotation sent, in degrees.")]
         private float rotationThreshold = 0.1f;
+        [SerializeField, Min(0), Tooltip("Minimum local scale change since the last update.")]
+        private float scaleThreshold = 0.001f;
         [SerializeField, Tooltip("Buffer pose channels received from another writer on joined clients.")]
         private bool interpolate = true;
         [SerializeField, Tooltip("Also buffer server updates for the controlling client.")]
@@ -48,8 +50,14 @@ namespace AtlasNet
         public int SendIntervalTicks => Mathf.Max(1, sendIntervalTicks);
         public TransformWriter PositionWriter => positionWriter;
         public TransformWriter RotationWriter => rotationWriter;
-        internal bool SyncPosition => syncPosition;
-        internal bool SyncRotation => syncRotation;
+        public bool SyncPosition => syncPosition;
+        public bool SyncRotation => syncRotation;
+        public bool InLocalSpace => inLocalSpace;
+        public bool Interpolate => interpolate;
+        public bool InterpolateOwner => interpolateOwner;
+        public float PositionThreshold => positionThreshold;
+        public float RotAngleThreshold => rotationThreshold;
+        public float ScaleThreshold => scaleThreshold;
         public bool SyncScale => syncScale;
         public TransformWriter ScaleWriter => scaleWriter;
         internal Transform Target => target != null ? target : transform;
@@ -137,7 +145,8 @@ namespace AtlasNet
                 lastSentRotation = rotation;
             }
             Vector3 scale = Target.localScale;
-            if (syncScale && CanWrite(scaleWriter) && (scale - lastSentScale).sqrMagnitude > 0.000001f)
+            float scaleDelta = Mathf.Max(0, scaleThreshold);
+            if (syncScale && CanWrite(scaleWriter) && (scale - lastSentScale).sqrMagnitude > scaleDelta * scaleDelta)
             {
                 flags |= 4;
                 lastSentScale = scale;

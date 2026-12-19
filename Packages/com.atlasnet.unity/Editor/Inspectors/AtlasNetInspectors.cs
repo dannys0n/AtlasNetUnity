@@ -149,7 +149,17 @@ namespace AtlasNet.Editor
     [CanEditMultipleObjects]
     internal sealed class NetworkTransformEditor : UnityEditor.Editor
     {
-        private bool showTuning;
+        private void Field(string name, string label)
+        {
+            var property = serializedObject.FindProperty(name);
+            EditorGUILayout.PropertyField(property, new GUIContent(label, property.tooltip));
+        }
+
+        private static void Heading(string label)
+        {
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField(label, EditorStyles.boldLabel);
+        }
 
         public override void OnInspectorGUI()
         {
@@ -157,46 +167,43 @@ namespace AtlasNet.Editor
             var targetTransform = serializedObject.FindProperty("target");
             var syncPosition = serializedObject.FindProperty("syncPosition");
             var syncRotation = serializedObject.FindProperty("syncRotation");
-            var interpolate = serializedObject.FindProperty("interpolate");
+            var syncScale = serializedObject.FindProperty("syncScale");
 
             using (new EditorGUI.DisabledGroupScope(EditorApplication.isPlayingOrWillChangePlaymode))
             {
                 EditorGUILayout.PropertyField(targetTransform);
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("inLocalSpace"));
+                Heading("Channels to Synchronize");
+                Field("syncPosition", "Position");
+                Field("syncRotation", "Rotation");
+                Field("syncScale", "Scale");
 
-                EditorGUILayout.Space();
-                EditorGUILayout.LabelField("Synchronization", EditorStyles.boldLabel);
-                EditorGUILayout.PropertyField(syncPosition);
-                EditorGUILayout.PropertyField(syncRotation);
-                var syncScale = serializedObject.FindProperty("syncScale");
-                EditorGUILayout.PropertyField(syncScale);
+                Heading("Authority");
                 DrawAuthority(syncPosition, syncRotation);
-                if (AnyEnabled(syncScale))
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("scaleWriter"));
+                if (AnyEnabled(syncScale)) Field("scaleWriter", "Scale Authority");
 
-                EditorGUILayout.Space();
-                EditorGUILayout.PropertyField(interpolate, new GUIContent("Interpolate Remote Copies", interpolate.tooltip));
-                showTuning = EditorGUILayout.Foldout(showTuning, "Network Tuning", true);
-                if (showTuning)
+                Heading("Thresholds");
+                if (AnyEnabled(syncPosition)) Field("positionThreshold", "Position");
+                if (AnyEnabled(syncRotation)) Field("rotationThreshold", "Rotation (Degrees)");
+                if (AnyEnabled(syncScale)) Field("scaleThreshold", "Scale");
+
+                Heading("Delivery");
+                Field("sendIntervalTicks", "Send Interval (Ticks)");
+                Heading("Configurations");
+                Field("inLocalSpace", "In Local Space");
+                Field("interpolate", "Interpolate");
+                if (AnyEnabled(serializedObject.FindProperty("interpolate")))
                 {
-                    EditorGUI.indentLevel++;
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("sendIntervalTicks"));
-                    if (AnyEnabled(syncPosition))
-                        EditorGUILayout.PropertyField(serializedObject.FindProperty("positionThreshold"));
-                    if (AnyEnabled(syncRotation))
-                        EditorGUILayout.PropertyField(serializedObject.FindProperty("rotationThreshold"));
-                    if (AnyEnabled(interpolate))
+                    using (new EditorGUI.IndentLevelScope())
                     {
-                        EditorGUILayout.PropertyField(serializedObject.FindProperty("interpolationBufferTicks"));
+                        Field("interpolateOwner", "Interpolate Owner");
+                        Field("interpolationBufferTicks", "Interpolation Buffer (Ticks)");
                         if (AnyEnabled(syncPosition))
                         {
-                            var snap = serializedObject.FindProperty("snapOnLargeMove");
-                            EditorGUILayout.PropertyField(snap);
-                            if (AnyEnabled(snap))
-                                EditorGUILayout.PropertyField(serializedObject.FindProperty("snapDistance"));
+                            Field("snapOnLargeMove", "Snap on Large Move");
+                            if (AnyEnabled(serializedObject.FindProperty("snapOnLargeMove")))
+                                Field("snapDistance", "Snap Distance");
                         }
                     }
-                    EditorGUI.indentLevel--;
                 }
             }
 
@@ -393,8 +400,8 @@ namespace AtlasNet.Editor
             serializedObject.Update();
             var animator = serializedObject.FindProperty("animator");
             EditorGUILayout.PropertyField(animator, new GUIContent("Animator"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("sendIntervalTicks"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("writer"), new GUIContent("Authority Mode"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("sendIntervalTicks"), new GUIContent("Send Interval (Ticks)"));
             serializedObject.ApplyModifiedProperties();
             if (!serializedObject.isEditingMultipleObjects && animator.objectReferenceValue == null)
                 EditorGUILayout.HelpBox("Assign an Animator, or AtlasNet will search children when this object spawns.", MessageType.Info);
