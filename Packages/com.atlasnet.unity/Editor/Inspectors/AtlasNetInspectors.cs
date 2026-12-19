@@ -149,6 +149,23 @@ namespace AtlasNet.Editor
     [CanEditMultipleObjects]
     internal sealed class NetworkTransformEditor : UnityEditor.Editor
     {
+        private void AxisRow(SerializedProperty enabled, string name, string label)
+        {
+            var axes = serializedObject.FindProperty(name);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.PropertyField(enabled, new GUIContent(label, enabled.tooltip));
+                using (new EditorGUI.DisabledScope(!AnyEnabled(enabled)))
+                {
+                    foreach (string axis in new[] { "x", "y", "z" })
+                    {
+                        GUILayout.Label(axis.ToUpperInvariant(), GUILayout.Width(13));
+                        EditorGUILayout.PropertyField(axes.FindPropertyRelative(axis), GUIContent.none, GUILayout.Width(18));
+                    }
+                }
+            }
+        }
+
         private void Field(string name, string label)
         {
             var property = serializedObject.FindProperty(name);
@@ -172,10 +189,10 @@ namespace AtlasNet.Editor
             using (new EditorGUI.DisabledGroupScope(EditorApplication.isPlayingOrWillChangePlaymode))
             {
                 EditorGUILayout.PropertyField(targetTransform);
-                Heading("Channels to Synchronize");
-                Field("syncPosition", "Position");
-                Field("syncRotation", "Rotation");
-                Field("syncScale", "Scale");
+                Heading("Axis to Synchronize");
+                AxisRow(syncPosition, "positionAxes", "Position");
+                AxisRow(syncRotation, "rotationAxes", "Rotation");
+                AxisRow(syncScale, "scaleAxes", "Scale");
 
                 Heading("Authority");
                 DrawAuthority(syncPosition, syncRotation);

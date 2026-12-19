@@ -38,6 +38,19 @@ namespace AtlasNet
         [SerializeField, Min(0), Tooltip("Distance between consecutive received positions, in units of the chosen space.")]
         private float snapDistance = 5f;
 
+        [System.Serializable]
+        private sealed class Axes
+        {
+            public bool x = true, y = true, z = true;
+            internal bool All => x && y && z;
+            internal Vector3 Select(Vector3 incoming, Vector3 current) =>
+                new Vector3(x ? incoming.x : current.x, y ? incoming.y : current.y, z ? incoming.z : current.z);
+        }
+
+        [SerializeField] private Axes positionAxes = new();
+        [SerializeField] private Axes rotationAxes = new();
+        [SerializeField] private Axes scaleAxes = new();
+
         private Vector3 lastSentPosition, lastSentScale;
         private Quaternion lastSentRotation;
         private Vector3 lastReceivedPosition;
@@ -67,6 +80,7 @@ namespace AtlasNet
             get => inLocalSpace ? Target.localPosition : Target.position;
             set
             {
+                if (!positionAxes.All) value = positionAxes.Select(value, Position);
                 if (inLocalSpace) Target.localPosition = value;
                 else Target.position = value;
             }
@@ -77,9 +91,27 @@ namespace AtlasNet
             get => inLocalSpace ? Target.localRotation : Target.rotation;
             set
             {
+                if (!rotationAxes.All) value = Quaternion.Euler(rotationAxes.Select(value.eulerAngles, Rotation.eulerAngles));
                 if (inLocalSpace) Target.localRotation = value;
                 else Target.rotation = value;
             }
+        }
+
+        private Vector3 Scale
+        {
+            get => Target.localScale;
+            set => Target.localScale = scaleAxes.All ? value : scaleAxes.Select(value, Target.localScale);
+        }
+
+        private bool RotationChanged(Quaternion rotation)
+        {
+            float threshold = Mathf.Max(0, rotationThreshold);
+            if (rotationAxes.All) return Quaternion.Angle(rotation, lastSentRotation) > threshold;
+            var previous = lastSentRotation.eulerAngles;
+            var current = rotation.eulerAngles;
+            return (rotationAxes.x && Mathf.Abs(Mathf.DeltaAngle(previous.x, current.x)) > threshold)
+                || (rotationAxes.y && Mathf.Abs(Mathf.DeltaAngle(previous.y, current.y)) > threshold)
+                || (rotationAxes.z && Mathf.Abs(Mathf.DeltaAngle(previous.z, current.z)) > threshold);
         }
 
         private void Awake() => simulationBody = Target.GetComponent<Rigidbody>();
@@ -123,7 +155,7 @@ namespace AtlasNet
             }
             if (scaleBuffered)
             {
-                Target.localScale = scales.Evaluate(displayTime);
+                Scale = scales.Evaluate(displayTime);
                 scaleBuffered = scales.HasPending(displayTime);
             }
         }
@@ -134,19 +166,19 @@ namespace AtlasNet
             SamplePose(out Vector3 position, out Quaternion rotation);
             float distance = Mathf.Max(0, positionThreshold);
             byte flags = 0;
-            if (syncPosition && CanWrite(positionWriter) && (position - lastSentPosition).sqrMagnitude > distance * distance)
+            if (syncPosition && CanWrite(positionWriter) && positionAxes.Select(position - lastSentPosition, Vector3.zero).sqrMagnitude > distance * distance)
             {
                 flags |= 1;
                 lastSentPosition = position;
             }
-            if (syncRotation && CanWrite(rotationWriter) && Quaternion.Angle(rotation, lastSentRotation) > Mathf.Max(0, rotationThreshold))
+            if (syncRotation && CanWrite(rotationWriter) && RotationChanged(rotation))
             {
                 flags |= 2;
                 lastSentRotation = rotation;
             }
             Vector3 scale = Target.localScale;
             float scaleDelta = Mathf.Max(0, scaleThreshold);
-            if (syncScale && CanWrite(scaleWriter) && (scale - lastSentScale).sqrMagnitude > scaleDelta * scaleDelta)
+            if (syncScale && CanWrite(scaleWriter) && scaleAxes.Select(scale - lastSentScale, Vector3.zero).sqrMagnitude > scaleDelta * scaleDelta)
             {
                 flags |= 4;
                 lastSentScale = scale;
@@ -166,7 +198,7 @@ namespace AtlasNet
             if ((flags & 4) != 0 && (!syncScale || scaleWriter != TransformWriter.Owner)) return false;
             if ((flags & 1) != 0) Position = position;
             if ((flags & 2) != 0) Rotation = rotation;
-            if ((flags & 4) != 0) Target.localScale = scale;
+            if ((flags & 4) != 0) Scale = scale;
             return true;
         }
 
@@ -178,7 +210,7 @@ namespace AtlasNet
             bool buffer = interpolate && (interpolateOwner || !IsOwner) && !NetworkManager.IsServer && !snapPose;
             float distance = Mathf.Max(0, snapDistance);
             bool snap = buffer && applyPosition && snapOnLargeMove &&
-                (position - lastReceivedPosition).sqrMagnitude > distance * distance;
+                positionAxes.Select(position - lastReceivedPosition, Vector3.zero).sqrMagnitude > distance * distance;
             double now = Time.unscaledTimeAsDouble;
 
             if (applyPosition)
@@ -208,7 +240,7 @@ namespace AtlasNet
                 if (scaleBuffered) scales.Add(now, scale);
                 else
                 {
-                    Target.localScale = scale;
+                    Scale = scale;
                     scales.Reset(now, scale);
                 }
             }
@@ -236,7 +268,7 @@ namespace AtlasNet
 
             Position = position;
             Rotation = rotation;
-            if (syncScale) Target.localScale = scale;
+            if (syncScale) Scale = scale;
             ResetPose();
         }
 
@@ -288,7 +320,8 @@ namespace AtlasNet
             }
             if ((flags & 4) != 0)
             {
-                lastSentScale = Target.localScale = reader.ReadVector3();
+                Scale = reader.ReadVector3();
+                lastSentScale = Scale;
                 scales.Reset(Time.unscaledTimeAsDouble, lastSentScale);
                 scaleBuffered = false;
             }
