@@ -11,6 +11,11 @@ Open **Scenes/DeveloperReference** and expand the single root in the Hierarchy. 
 | 05 Interest and worker handoff | NetworkInterestSource and authority-only state | HandoffState for transferring a cooldown between workers |
 | 06 Predicted character | CharacterController and PredictedCharacterController | Inspect the direct child assigned to Visual Root |
 | 07 Custom prediction | A custom motor with no NetworkTransform | PredictionExamples for [Replicate], [Reconcile], input and state serialization |
+| 08 Connection management | Session callbacks, approval and custom spawn positions | ConnectionManagement |
+| 09 Advanced replication | Read/write permissions, three RPC delivery modes and paired snapshot serialization | AdvancedReplication |
+| 10 Spatial networking | Native client replica admission and cross-entity authority RPCs | ReplicaFiltering on the parent and SpatialNetworking on the child |
+| 11 Networking utilities | Local and estimated server clocks, peer capabilities, metrics and named messaging | NetworkingUtilities |
+| Advanced | Separate backend and transport provider assets | ProviderExamples and the scripts under Advanced |
 
 Select **ReferencePrefabs.asset** in the Project window to see how each NetworkObject is registered. These inactive examples are for inspection. Copy the relevant method and its dependencies into your own active prefab. Register the same prefab on clients and shards.
 
@@ -48,3 +53,19 @@ if (NetworkManager.TryGetPeerMetrics(session, out var bytesSent, out var ping))
 - **Prediction** can replay the same input. Keep one-shot effects outside replay. Choose one motor per root and test corrections against a real shard.
 
 Transport capability and interest behavior depend on the backend. Editor Loopback cannot reproduce cross-worker handoffs.
+
+## Trying the snippets
+
+- **08** Assign the approval and spawn callbacks before starting. If your setup requires other systems, disable Start Automatically and start manually after initialization. One script should own each delegate slot. Approval here checks a maintenance flag, not credentials.
+- **09** Use the same snapshot field order and types on both ends. The extra snapshot illustrates serialization, not an independent update schedule. RPC delivery is a request subject to transport capabilities.
+- **10** Add ReplicaFiltering to a scene object before connecting. Filtering native replica creation does not reduce server traffic. Call HitFrom on a target from a server-authoritative source in the same world. The target worker validates the interaction. Use a multi-shard deployment to test routing.
+- **11** Call InspectPeer with the peer's SessionId. ServerTime is an estimate on clients. A capability mask of zero means no features were reported. SendLocalTick demonstrates named messaging only in Editor Loopback. Native shards currently use entity RPCs for this purpose.
+
+## Advanced providers
+
+Select the Advanced object, then inspect its two ScriptableObject references.
+
+1. **Reference Backend** creates a NativeShardBackend subclass with a replica removal hook. Disable Editor Loopback and assign the asset to Backend Override before starting a native session, or call ConfigureBackend before startup. The native backend still needs its normal deployment.
+2. **Reference Transport** creates a one-peer echo adapter. TestEcho demonstrates creation, polling, receipt and disposal without a session. The adapter has no sockets, advertises only reliable ordered delivery and is intended for a single test message. It does not replace the native transport. A custom backend must explicitly consume a NetworkTransportProvider to use its IMessageTransport.
+
+The examples are independent. Copying one never requires enabling the whole reference scene.
