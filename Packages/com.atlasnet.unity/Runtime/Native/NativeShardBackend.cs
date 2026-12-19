@@ -426,8 +426,21 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
     public void ValidateNamedMessageRecipient(SessionId recipient) => throw Missing();
     public void SendNamedMessage(SessionId recipient, ulong messageId, byte[] payload, NetworkDelivery delivery) => throw Missing();
     public void DisconnectClient(SessionId session, string reason = null) => throw Missing();
-    public void HideFrom(NetworkObject obj, SessionId session) => throw Missing();
-    public void ShowTo(NetworkObject obj, SessionId session) => throw Missing();
+    public void HideFrom(NetworkObject obj, SessionId session) => SetReplicaVisibility(obj, session, false);
+    public void ShowTo(NetworkObject obj, SessionId session) => SetReplicaVisibility(obj, session, true);
+    private const uint VisibilitySignal = 0x41550C;
+
+    // Replica presentation only. AtlasNet still controls spatial routing and permissions.
+    private void SetReplicaVisibility(NetworkObject obj, SessionId session, bool visible)
+    {
+        if (!obj || !CanSimulate(obj) || session.Value == 0 || obj.OwnerSession == session)
+            throw new InvalidOperationException("Select an authoritative object and a non-owner observer.");
+        using var writer = new NetWriter();
+        writer.Write(obj.EntityId);
+        writer.Write(visible);
+        Publish(obj, VisibilitySignal, writer, session);
+        if (visible && !IsObserver(obj)) PublishReplicaSnapshot(obj, session);
+    }
     // Private adapter protocol, carried by AtlasNet client signals.
     public const uint SnapshotSignal = 0x415501;
     public const uint VariableSignal = 0x415502;
@@ -544,7 +557,11 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
             manager.WriteSessionSettings(admission);
             Publish(obj, SessionSignal, admission, obj.OwnerSession);
         }
-        if (IsObserver(obj)) return;
+        if (!IsObserver(obj)) PublishReplicaSnapshot(obj, default);
+    }
+
+    private void PublishReplicaSnapshot(NetworkObject obj, SessionId recipient)
+    {
         using var writer = new NetWriter();
         WriteEntityHeader(writer, obj);
         writer.Write(obj.PrefabId);
@@ -553,7 +570,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         writer.Write(obj.SimulationRotation);
         writer.WriteBytes(manager.CaptureReplicaSnapshot(obj.EntityId, default));
         writer.Write(Tick);
-        Publish(obj, SnapshotSignal, writer, spatialRadius: scaleInterestEnabled ? ScaleInterestRadius : 0);
+        Publish(obj, SnapshotSignal, writer, recipient, spatialRadius: scaleInterestEnabled ? ScaleInterestRadius : 0);
     }
 
     private static void WriteEntityHeader(NetWriter writer, NetworkObject obj)

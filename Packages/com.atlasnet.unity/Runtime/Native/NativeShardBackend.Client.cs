@@ -29,6 +29,7 @@ public partial class NativeShardBackend
     private double nextBallContactProbe;
     private const double PingInterval = 1;
     private const double PingTimeout = 4;
+    private readonly System.Collections.Generic.HashSet<EntityId> hiddenReplicas = new();
     private bool pingSupported;
     private uint nextPingId;
     private uint pendingPingId;
@@ -135,6 +136,7 @@ public partial class NativeShardBackend
 #endif
         }
         client = null;
+        hiddenReplicas.Clear();
         removedEntities.Clear();
         visibleScaleEntities.Clear();
         scaleInterestSupported = false;
@@ -385,6 +387,20 @@ public partial class NativeShardBackend
             }
             return;
         }
+        if (signal == VisibilitySignal)
+        {
+            var id = reader.ReadEntityId();
+            if (removedEntities.Contains(id)) return;
+            if (reader.ReadBool()) hiddenReplicas.Remove(id);
+            else
+            {
+                hiddenReplicas.Add(id);
+                stateSamples.Remove(id);
+                rpcStreams.Remove(id);
+                manager.RemoveReplica(id);
+            }
+            return;
+        }
         if (signal == SessionSignal)
         {
             var session = reader.ReadSessionId();
@@ -408,6 +424,7 @@ public partial class NativeShardBackend
         if (LocalSession.Value != 0 && signal == 0x415507)
         {
             var removed = reader.ReadEntityId();
+            hiddenReplicas.Remove(removed);
             removedEntities.Add(removed);
             visibleScaleEntities.Remove(removed);
             rpcStreams.Remove(removed);
@@ -417,7 +434,7 @@ public partial class NativeShardBackend
         }
         if (LocalSession.Value == 0 || (signal < SnapshotSignal || signal > RpcSignal) && signal != SequencedRpcSignal) return;
         var entity = reader.ReadEntityId();
-        if (removedEntities.Contains(entity)) return;
+        if (removedEntities.Contains(entity) || hiddenReplicas.Contains(entity)) return;
         ulong worker = reader.ReadULong();
         uint epoch = reader.ReadUInt();
         bool exists = manager.TryGet(entity, out var replica);

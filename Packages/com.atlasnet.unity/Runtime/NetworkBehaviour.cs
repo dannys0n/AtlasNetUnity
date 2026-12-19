@@ -105,6 +105,7 @@ namespace AtlasNet
         public bool IsHost => IsServer && IsClient;
         internal virtual bool SupportsPredictedPose => false;
         public bool HasAuthority => NetworkObject != null && NetworkObject.HasAuthority;
+        public bool IsLocalPlayer => NetworkObject != null && NetworkObject.IsLocalPlayer;
         public bool IsOwner => NetworkObject != null && NetworkObject.IsOwner;
         public SessionId OwnerSession => NetworkObject.OwnerSession;
         /// <summary>Replication slot of this behaviour on its spawned object.</summary>

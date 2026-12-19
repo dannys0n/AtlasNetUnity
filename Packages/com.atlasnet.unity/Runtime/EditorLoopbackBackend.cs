@@ -70,8 +70,7 @@ namespace AtlasNet
                 if (!IsRunning) return;
                 var prefab = runtime.PlayerPrefab;
                 if (prefab != null)
-                    Spawn(prefab, PlayerSpawnPosition?.Invoke(LocalSession) ?? prefab.transform.position,
-                        prefab.transform.rotation, LocalSession);
+                    prefab.SpawnAsPlayerObject(LocalSession, runtime);
                 if (IsRunning) SessionJoined?.Invoke(LocalSession);
             }
             catch

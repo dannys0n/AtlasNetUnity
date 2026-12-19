@@ -29,6 +29,30 @@ namespace AtlasNet
         // The last admission shard clock, advanced by locally simulated ticks.
         public NetworkTime ServerTime => new(IsServer || !clockReceived ? Tick : unchecked(Tick + serverOffset), TickRate);
 
+        public NetworkObject LocalPlayer => IsConnectedClient ? GetPlayerObject(LocalSession) : null;
+
+        public NetworkObject GetPlayerObject(SessionId session)
+        {
+            if (session.Value == 0) return null;
+            foreach (var obj in Replicas.Values)
+                if (obj.OwnerSession == session && obj.IsPlayerObject) return obj;
+            return null;
+        }
+
+        internal NetworkObject SpawnPlayerObject(NetworkObject prefab, SessionId session)
+        {
+            if (!IsServer || session.Value == 0 || !prefab || prefab != playerPrefab)
+                throw new InvalidOperationException("Use the manager's registered Player Prefab on the authoritative server.");
+            var existing = GetPlayerObject(session);
+            if (existing) return existing;
+#if !ATLASNET_STANDALONE
+            if (Backend is NativeShardBackend)
+                throw new InvalidOperationException("AtlasNet ingress creates the player on its admission shard. Wait for OnClientConnectedCallback.");
+#endif
+            return Spawn(prefab, PlayerSpawnPosition?.Invoke(session) ?? prefab.transform.position,
+                prefab.transform.rotation, session);
+        }
+
         private bool clockReceived;
         private uint serverOffset;
         private ulong registryFingerprint;
