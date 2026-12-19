@@ -37,22 +37,27 @@ cooldown and the current worker and epoch. Run the custom scene in every
 instance for this test.
 
 Open **PredictedDashController.cs** to see the custom path. Put a concrete
-**PredictedBehaviour<TInput, TState>** subclass on a **NetworkObject** prefab.
+**AttributedPredictedBehaviour<TInput, TState>** subclass on a **NetworkObject** prefab.
 Use value structs implementing **IPredictionData** and serialize their fields
 in the same order on every peer. The controller implements four main hooks.
 
 - **ReadInput** consumes buffered local input. Latch a short button
   press until this hook reads it.
-- **SimulateTick** runs movement at the network tick rate and can run again during
+- **[Replicate] Move** runs movement at the network tick rate and can run again during
   reconciliation. Use **IsReplaying** to guard effects that should play once.
 - **CaptureReconcileState** records gameplay state needed by the next tick, such as
   the dash cooldown and vertical speed.
-- **ApplyReconcileState** applies those values. AtlasNet captures and restores the
+- **[Reconcile] Restore** applies those values. AtlasNet captures and restores the
   root position and rotation and handles input history, snapshots, and handoff.
 
 **SanitizeInput** lets the server clamp untrusted controls. Assign a visual
 child for local smoothing. Set snapshot cadence and spectator interpolation in
 the component's Inspector.
+
+Use one instance method per attribute. AtlasNet calls them automatically.
+The replicate signature is `void Move(Input input, float deltaTime)`. The
+reconcile signature is `void Restore(State state)`. Choose your own names.
+Existing `PredictedBehaviour` subclasses can keep their overrides unchanged.
 
 ### Coming from another framework
 
