@@ -53,18 +53,26 @@ namespace AtlasNet.Editor
         public override void OnInspectorGUI()
         {
             serializedObject.Update();
-            EditorGUILayout.LabelField("Network Settings", EditorStyles.boldLabel);
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("logLevel"), new GUIContent("Log Level"));
             bool running = false;
             if (EditorApplication.isPlaying)
                 foreach (NetworkManager managerTarget in targets)
                     running |= managerTarget.IsRunning;
 
             using (new EditorGUI.DisabledScope(running))
-            {
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("tickRate"), new GUIContent("Tick Rate"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("shardInboxBudgetMs"), new GUIContent("Shard Inbox Budget (ms)", "Soft per-frame limit on the Linux shard, independent of Tick Rate."));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("runInBackground"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("logLevel"), new GUIContent("Log Level"));
+
+            using (new EditorGUI.DisabledScope(running))
+            {
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("Network Settings", EditorStyles.boldLabel);
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("protocolVersion"));
+                if (targets.Length == 1)
+                {
+                    using (new EditorGUI.DisabledScope(true))
+                        EditorGUILayout.ObjectField(new GUIContent("Network Transport", "The AtlasNet Transport on this GameObject supplies client endpoints."),
+                            ((NetworkManager)target).NetworkTransport, typeof(AtlasNetTransport), true);
+                }
                 if (targets.Length == 1 && !((NetworkManager)target).NetworkTransport)
                 {
                     EditorGUILayout.PropertyField(serializedObject.FindProperty("localAddress"));
@@ -72,26 +80,12 @@ namespace AtlasNet.Editor
                     if (GUILayout.Button("Add AtlasNet Transport"))
                         Undo.AddComponent<AtlasNetTransport>(((NetworkManager)target).gameObject);
                 }
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("protocolVersion"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("tickRate"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("connectionApproval"));
-                if (serializedObject.FindProperty("editorLoopback").boolValue)
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("loopbackApprovalTimeout"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("forceSamePrefabs"));
-                var provider = serializedObject.FindProperty("backendProvider");
-                EditorGUILayout.PropertyField(provider, new GUIContent("Backend Override", "Leave empty to use AtlasNet unless Editor Loopback is enabled."));
-                EditorGUILayout.HelpBox("Set the client endpoint on AtlasNet Transport. The deployment starts shard workers and configures listeners. Editor Loopback only affects Play Mode.", MessageType.None);
-                EditorGUILayout.Space();
-                EditorGUILayout.LabelField("Editor Testing", EditorStyles.boldLabel);
-                var loopback = serializedObject.FindProperty("editorLoopback");
-                EditorGUILayout.PropertyField(loopback, new GUIContent("Editor Loopback", "Use one in-process host during Play Mode. Player builds ignore these settings."));
-                if (loopback.boolValue && !loopback.hasMultipleDifferentValues)
-                {
-                    using (new EditorGUI.IndentLevelScope())
-                        EditorGUILayout.PropertyField(serializedObject.FindProperty("startLoopbackAutomatically"),
-                            new GUIContent("Start Automatically", "Call StartHost in Start. Disable for a custom startup sequence."));
-                }
+
                 EditorGUILayout.Space();
                 EditorGUILayout.LabelField("Prefab Settings", EditorStyles.boldLabel);
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("forceSamePrefabs"));
                 var player = serializedObject.FindProperty("playerPrefab");
                 var lists = serializedObject.FindProperty("networkPrefabsLists");
                 EditorGUILayout.PropertyField(player, new GUIContent("Default Player Prefab"));
@@ -102,6 +96,27 @@ namespace AtlasNet.Editor
                         EditorGUILayout.HelpBox("Assign a Network Prefabs List before spawning registered prefabs.", MessageType.Warning);
                     else if (player.objectReferenceValue is NetworkObject playerObject && !IsRegistered(playerObject, lists))
                         EditorGUILayout.HelpBox("The default player prefab must also be present in an assigned Network Prefabs List.", MessageType.Warning);
+                }
+
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("AtlasNet Settings", EditorStyles.boldLabel);
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("shardInboxBudgetMs"), new GUIContent("Shard Inbox Budget (ms)", "Soft per-frame limit on the Linux shard, independent of Tick Rate."));
+                var provider = serializedObject.FindProperty("backendProvider");
+                EditorGUILayout.PropertyField(provider, new GUIContent("Backend Override", "Leave empty to use AtlasNet unless Editor Loopback is enabled."));
+
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("Editor Testing", EditorStyles.boldLabel);
+                var loopback = serializedObject.FindProperty("editorLoopback");
+                EditorGUILayout.PropertyField(loopback, new GUIContent("Editor Loopback", "Use one in-process host during Play Mode. Player builds ignore these settings."));
+                if (loopback.boolValue && !loopback.hasMultipleDifferentValues)
+                {
+                    using (new EditorGUI.IndentLevelScope())
+                    {
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("startLoopbackAutomatically"),
+                            new GUIContent("Start Automatically", "Call StartHost in Start. Disable for a custom startup sequence."));
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("loopbackApprovalTimeout"),
+                            new GUIContent("Approval Timeout (s)", "Maximum wait for pending Editor Loopback approval."));
+                    }
                 }
             }
             serializedObject.ApplyModifiedProperties();
