@@ -42,6 +42,7 @@ namespace AtlasNet
         internal readonly Dictionary<EntityId, NetworkObject> Replicas = new Dictionary<EntityId, NetworkObject>();
         [SerializeField] private WorldBackendProvider backendProvider;
         [SerializeField] private bool editorLoopback;
+        [SerializeField] private bool startLoopbackAutomatically;
         public bool UsesEditorLoopback => Application.isEditor && editorLoopback;
         [SerializeField] private bool runInBackground = true;
         public bool RunInBackground => runInBackground;
@@ -184,6 +185,10 @@ namespace AtlasNet
         }
         private void Start()
         {
+#if UNITY_EDITOR
+            if (UsesEditorLoopback && startLoopbackAutomatically && !IsRunning)
+                StartHost();
+#endif
 #if UNITY_SERVER || UNITY_STANDALONE_LINUX
             // A custom provider owns its startup (for example Soccer assigns spawn positions first).
             if (backendProvider || UsesEditorLoopback || IsRunning) return;

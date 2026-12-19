@@ -47,7 +47,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkManager
   playerPrefab: {fileID: 0}
   networkPrefabsLists: []
-  editorLoopback: 0
+  editorLoopback: 1
+  startLoopbackAutomatically: 1
   runInBackground: 1
   tickRate: 30
 --- !u!114 &7461324085664963345

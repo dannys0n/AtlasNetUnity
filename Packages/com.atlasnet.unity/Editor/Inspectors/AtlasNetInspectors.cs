@@ -72,13 +72,22 @@ namespace AtlasNet.Editor
                     if (GUILayout.Button("Add AtlasNet Transport"))
                         Undo.AddComponent<AtlasNetTransport>(((NetworkManager)target).gameObject);
                 }
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("editorLoopback"), new GUIContent("Editor Loopback", "Run one in-process host without backend services. Editor only."));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("protocolVersion"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("connectionApproval"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("forceSamePrefabs"));
                 var provider = serializedObject.FindProperty("backendProvider");
                 EditorGUILayout.PropertyField(provider, new GUIContent("Backend Override", "Leave empty to use AtlasNet unless Editor Loopback is enabled."));
                 EditorGUILayout.HelpBox("Set the client endpoint on AtlasNet Transport. The deployment starts shard workers and configures listeners. Editor Loopback only affects Play Mode.", MessageType.None);
+                EditorGUILayout.Space();
+                EditorGUILayout.LabelField("Editor Testing", EditorStyles.boldLabel);
+                var loopback = serializedObject.FindProperty("editorLoopback");
+                EditorGUILayout.PropertyField(loopback, new GUIContent("Editor Loopback", "Use one in-process host during Play Mode. Player builds ignore these settings."));
+                if (loopback.boolValue && !loopback.hasMultipleDifferentValues)
+                {
+                    using (new EditorGUI.IndentLevelScope())
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("startLoopbackAutomatically"),
+                            new GUIContent("Start Automatically", "Call StartHost in Start. Disable for a custom startup sequence."));
+                }
                 EditorGUILayout.Space();
                 EditorGUILayout.LabelField("Prefab Settings", EditorStyles.boldLabel);
                 var player = serializedObject.FindProperty("playerPrefab");
