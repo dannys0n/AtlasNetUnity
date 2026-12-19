@@ -70,16 +70,19 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         }
     }
 
-    public static void BuildRegionOutline(JObject shape, List<Vector2> outline)
+    public static void BuildRegionOutline(JObject shape, List<Vector2> outline) =>
+        BuildRegionOutline(shape, outline, new Rect(-65f, -40f, 130f, 80f));
+
+    public static void BuildRegionOutline(JObject shape, List<Vector2> outline, Rect bounds)
     {
         outline.Clear();
         if (shape?["min"] is not JArray min || shape["max"] is not JArray max) return;
         int z = shape.Value<int>("dimension") == 2 ? 1 : 2;
         if (min.Count <= z || max.Count <= z) return;
-        float left = Mathf.Max(-65, (float?)min[0] ?? -65);
-        float right = Mathf.Min(65, (float?)max[0] ?? 65);
-        float bottom = Mathf.Max(-40, (float?)min[z] ?? -40);
-        float top = Mathf.Min(40, (float?)max[z] ?? 40);
+        float left = Mathf.Max(bounds.xMin, (float?)min[0] ?? bounds.xMin);
+        float right = Mathf.Min(bounds.xMax, (float?)max[0] ?? bounds.xMax);
+        float bottom = Mathf.Max(bounds.yMin, (float?)min[z] ?? bounds.yMin);
+        float top = Mathf.Min(bounds.yMax, (float?)max[z] ?? bounds.yMax);
         if (left >= right || bottom >= top) return;
         outline.Add(new Vector2(left, bottom));
         outline.Add(new Vector2(right, bottom));

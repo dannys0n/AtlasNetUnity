@@ -487,6 +487,8 @@ public partial class NativeShardBackend
             {
                 if (!manager.TryGetRegisteredPrefab(key, out var prefab))
                     throw new IOException($"AtlasNet server selected unknown prefab {key}.");
+                if (owner != LocalSession && manager.ClientReplicaFilter?.Invoke(prefab, entity, owner) == false)
+                    return;
                 replica = manager.CreateReplica(prefab, entity, owner, position, rotation, worker, epoch, snapshot);
                 AcceptStateSample(entity, SnapshotSignal, 0, sampleTick);
                 foreach (var component in replica.Behaviours) AcceptSnapshotComponent(entity, component, sampleTick);

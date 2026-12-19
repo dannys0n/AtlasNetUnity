@@ -23,6 +23,11 @@ namespace AtlasNet
         private bool forceSamePrefabs = true;
         [SerializeField, Tooltip("Require a ConnectionApproval callback before spawning any player or spectator.")]
         private bool connectionApproval;
+        /// <summary>Optional local filter evaluated before each native remote replica creation.
+        /// Return false to defer until a later snapshot. Owned entities are always admitted.
+        /// This does not affect server interest, permissions, or already spawned objects.</summary>
+        public Func<NetworkObject, EntityId, SessionId, bool> ClientReplicaFilter { get; set; }
+
         public long ClientBytesReceived { get; internal set; }
         public int ProtocolVersion => protocolVersion;
         public bool ForceSamePrefabs => forceSamePrefabs;
