@@ -6,8 +6,28 @@ static class PredictionChecks
     private readonly record struct DashInput(int Move, bool Dash);
     private readonly record struct DashState(int Position, int Cooldown);
 
+    private sealed class Motor
+    {
+        public float Position;
+        [Replicate] private void Move(int speed, float dt) => Position += speed * dt;
+        [Reconcile] private void Restore(float state) => Position = state;
+    }
+
     public static void Run()
     {
+        var motor = new Motor();
+        var move = PredictionCallbacks.Bind<Action<int, float>>(motor, typeof(ReplicateAttribute));
+        var restore = PredictionCallbacks.Bind<Action<float>>(motor, typeof(ReconcileAttribute));
+        restore(3);
+        move(4, .5f);
+        Check(motor.Position == 5, "Restore before simulation must work");
+        try
+        {
+            PredictionCallbacks.Bind<Action<int>>(motor, typeof(ReplicateAttribute));
+            throw new Exception("Wrong prediction signature accepted");
+        }
+        catch (InvalidOperationException) { }
+
         var owner = new PredictionTimeline<DashInput>();
         var authority = new PredictionTimeline<DashInput>();
         var inputs = new[] { new DashInput(0, true), new DashInput(1, false),
