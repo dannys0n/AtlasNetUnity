@@ -33,7 +33,7 @@ See [backend compatibility](./backends.md) before choosing a startup or messagin
 | `IsRunning`, `IsServer`, `IsClient`, `IsHost`, `IsWorker` | Process/session role state |
 | `LocalWorkerId`, `WorkerCount`, `LocalAuthorityCount`, `GhostCount`, `PendingHandoffCount` | Local-worker diagnostics |
 
-Editor Loopback supports pending approval and avatarless joins. Clear `Pending` last on the Unity main thread before the approval timeout. Native shards must decide synchronously and spawn the configured player or observer. The current native ingress accepts only the default player payload or reserved spectator marker. It returns a transport error to rejected clients. The detailed policy reason stays on the deciding shard. Treat connection data as untrusted.
+Editor Loopback supports pending approval and avatarless joins. Clear `Pending` last on the Unity main thread before the approval timeout. Native shards must decide synchronously and spawn the configured player or observer. The default Unity ingress accepts only the default player payload or reserved spectator marker. It returns a transport error to rejected clients. The detailed policy reason stays on the deciding shard. Treat connection data as untrusted.
 
 See [manager source](https://github.com/dannys0n/AtlasNetUnity/blob/main/Packages/com.atlasnet.unity/Runtime/NetworkManager.cs) and its [local-worker partial](https://github.com/dannys0n/AtlasNetUnity/blob/main/Packages/com.atlasnet.unity/Runtime/NetworkManager.LocalWorkers.cs).
 
@@ -91,3 +91,11 @@ Manual serialization must have a matching read/write layout. The framework does 
 | `NetworkInterestSource` | Local-demo `Radius` and `ExitPadding` |
 
 Some configuration is serialized Inspector data rather than public setters. See [component setup](../guides/prefabs-components.md) instead of assuming NGO's entire runtime configuration API exists.
+
+## Optional ticket admission
+
+The default `Unity` admission handler accepts an empty player payload or the reserved spectator marker. For optional ticket checks, configure both UDP and WebSocket listeners with `admission: UnityTicket`. Deploy the updated module and Linux game server together. No extra Unity process runs.
+
+A trusted issuer must authenticate the user, issue 32 fresh random bytes and store a short-lived string in AtlasNet StateStore `unity-tickets`. Use the lowercase hexadecimal ticket as the key and `player:<id>` or `spectator:<id>` as the value. IDs allow 1–128 ASCII letters, digits or -_.:@. Send the raw bytes in ConnectionData over a protected connection. Never log tickets. Use a new ticket for every attempt, including retries after spawn failure. An identity provider and ticket issuer are outside this sample.
+
+Ingress asynchronously reads and conditionally deletes the matching record before placement. The gameplay shard receives the role and TicketUserId, never the ticket. It runs ConnectionApprovalCallback synchronously before creating the actor. Keep I/O out of this callback. Pending is supported in Editor Loopback only. Ingress rejection precedes the Unity callback. V1 clients receive a transport error or timeout, while the shard exposes gameplay denial text via OnConnectionRejected.

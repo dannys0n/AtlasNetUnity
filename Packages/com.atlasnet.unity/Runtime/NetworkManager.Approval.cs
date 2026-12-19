@@ -10,12 +10,15 @@ namespace AtlasNet
             public readonly SessionId ClientNetworkId;
             public readonly byte[] Payload;
             public readonly bool IsSpectator;
+            /// <summary>Issuer-provided subject from UnityTicket. Empty for unticketed joins.</summary>
+            public readonly string TicketUserId;
 
-            internal ConnectionApprovalRequest(SessionId id, byte[] payload, bool spectator)
+            internal ConnectionApprovalRequest(SessionId id, byte[] payload, bool spectator, string ticketUserId = null)
             {
                 ClientNetworkId = id;
                 Payload = payload ?? Array.Empty<byte>();
                 IsSpectator = spectator;
+                TicketUserId = ticketUserId ?? string.Empty;
             }
         }
 
@@ -64,9 +67,9 @@ namespace AtlasNet
         /// <summary>Server-side policy rejection. Native ingress does not forward custom text to clients.</summary>
         public event Action<SessionId, string> OnConnectionRejected;
 
-        internal ConnectionApprovalResponse BeginApproval(SessionId id, byte[] payload, bool spectator)
+        internal ConnectionApprovalResponse BeginApproval(SessionId id, byte[] payload, bool spectator, string ticketUserId = null)
         {
-            var request = new ConnectionApprovalRequest(id, payload, spectator);
+            var request = new ConnectionApprovalRequest(id, payload, spectator, ticketUserId);
             var response = new ConnectionApprovalResponse();
             try
             {
@@ -87,7 +90,13 @@ namespace AtlasNet
         public ConnectionApprovalResponse EvaluateConnectionApproval(SessionId id, byte[] payload,
             bool isSpectator = false, bool requiresPlayerObject = true)
         {
-            var response = BeginApproval(id, payload, isSpectator);
+            return EvaluateConnectionApproval(id, payload, isSpectator, requiresPlayerObject, null);
+        }
+
+        internal ConnectionApprovalResponse EvaluateConnectionApproval(SessionId id, byte[] payload,
+            bool isSpectator, bool requiresPlayerObject, string ticketUserId)
+        {
+            var response = BeginApproval(id, payload, isSpectator, ticketUserId);
             if (response.Pending)
                 response = new ConnectionApprovalResponse { Reason = "This backend requires synchronous connection approval." };
             else if (response.Approved && requiresPlayerObject && !isSpectator && !response.CreatePlayerObject)

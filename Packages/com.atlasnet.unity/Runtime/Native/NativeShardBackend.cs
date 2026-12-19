@@ -291,7 +291,8 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         if (manager.TryGet(id, out var existing)) return existing.OwnerSession == owner;
         foreach (var player in manager.SpawnedObjects)
             if (player.OwnerSession == owner) return false;
-        var approval = manager.EvaluateConnectionApproval(owner, admission, spectator);
+        var approval = manager.EvaluateConnectionApproval(owner, admission, spectator,
+            requiresPlayerObject: true, ticketUserId: request.Value<string>("ticketUserId"));
         if (!approval.Approved) return false;
         var position = (JArray)request["position"];
         var placement = new Vector3(position[0].Value<float>(), position[2].Value<float>(), position[1].Value<float>());

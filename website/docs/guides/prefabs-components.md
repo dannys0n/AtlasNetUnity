@@ -55,7 +55,7 @@ Putting a `NetworkObject` in a scene or calling ordinary `Instantiate` does not 
 | --- | --- |
 | **Network Settings → Network Transport** | Read-only reference to AtlasNet Transport on this GameObject. |
 | **Network Settings → Tick Rate** | Networking and `OnNetworkTick` cadence; default `30` |
-| **Connection Approval** | When enabled, assign `NetworkManager.ConnectionApprovalCallback` before startup on every admission shard. See Developer Reference 08 for a maintenance gate and spawn placement. |
+| **Connection Approval** | When enabled, assign `NetworkManager.ConnectionApprovalCallback` before startup on every admission shard. See Developer Reference 08 for a maintenance gate and spawn placement. The optional UnityTicket listener validates single-use tickets before shard selection. |
 | **Prefab Settings → Force Same Prefabs** | Reject sessions with mismatched registered prefab IDs. |
 | **Default Player Prefab** | Required for native player admission. Loopback can run without one. |
 | **Network Prefabs Lists** | Reusable `.asset` registrations for spawnable prefabs |

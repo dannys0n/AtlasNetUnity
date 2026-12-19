@@ -186,6 +186,19 @@ public static class AtlasNetSessionChecks
         Require(!(bool)spawn.Invoke(adapter, new object[]{requestJson}) && rejected == "World closed" &&
             m.SpawnedCount == 0 && m.DisconnectReason == "", "Native shard denial");
         clientField.SetValue(adapter,Activator.CreateInstance(clientField.FieldType,true));
+        requestJson["ticketUserId"] = "test-user";
+        int checks = 0;
+        m.ConnectionApprovalCallback = (request, response) =>
+        {
+            checks++;
+            response.Approved = request.TicketUserId == "test-user" && request.Payload.Length == 0 && !request.IsSpectator;
+            response.Pending = checks == 1;
+            response.Position = new Vector3(4,5,6);
+        };
+        Require(!(bool)spawn.Invoke(adapter, new object[]{requestJson}) && m.SpawnedCount == 0, "Pending shard decision");
+        Require((bool)spawn.Invoke(adapter, new object[]{requestJson}) &&
+            m.GetPlayerObject(new SessionId(12)).transform.position == new Vector3(4,5,6), "Ticket subject and placement");
+        Require((bool)spawn.Invoke(adapter, new object[]{requestJson}) && checks == 2 && m.SpawnedCount == 1, "Spawn retry");
         m.ReportTransportFailure("Handshake rejected");
         Require(disconnected == "Handshake rejected" && !m.IsRunning, "Pre-session disconnect");
         m.ReportDisconnectReason("");

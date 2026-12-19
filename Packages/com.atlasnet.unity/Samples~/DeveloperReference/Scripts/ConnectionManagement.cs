@@ -8,6 +8,15 @@ namespace AtlasNet.Samples.DeveloperReference
     {
         [SerializeField] NetworkManager manager;
         [SerializeField] bool acceptingPlayers = true;
+        [SerializeField] bool requireTicket;
+
+        // For UnityTicket listeners only. Obtain a fresh ticket from a trusted sign-in service.
+        public void JoinWithTicket(byte[] ticket)
+        {
+            if (ticket == null || ticket.Length != 32) throw new System.ArgumentException("Expected 32 ticket bytes.");
+            manager.ConnectionData = (byte[])ticket.Clone();
+            manager.StartClient();
+        }
 
         void OnEnable()
         {
@@ -32,6 +41,12 @@ namespace AtlasNet.Samples.DeveloperReference
         void Approve(NetworkManager.ConnectionApprovalRequest request,
             NetworkManager.ConnectionApprovalResponse response)
         {
+            // The deciding shard receives the issuer's user ID. It never receives the bearer ticket.
+            if (requireTicket && string.IsNullOrEmpty(request.TicketUserId))
+            {
+                response.Reason = "Sign in before joining.";
+                return;
+            }
             if (!acceptingPlayers)
             {
                 response.Reason = "The world is closed for maintenance.";

@@ -77,3 +77,13 @@ Select the Advanced object, then inspect its two ScriptableObject references.
 2. **Reference Transport** creates a one-peer echo adapter. TestEcho demonstrates creation, polling, receipt and disposal without a session. The adapter has no sockets, advertises only reliable ordered delivery and is intended for a single test message. It does not replace the native transport. A custom backend must explicitly consume a NetworkTransportProvider to use its IMessageTransport.
 
 The examples are independent. Copying one never requires enabling the whole reference scene.
+
+## 08 · Optional ticket admission
+
+The default `Unity` admission handler accepts an empty player payload or the reserved spectator marker. For optional ticket checks, configure both UDP and WebSocket listeners with `admission: UnityTicket`. Deploy the updated module and Linux game server together. No extra Unity process runs.
+
+A trusted issuer must authenticate the user, issue 32 fresh random bytes and store a short-lived string in AtlasNet StateStore `unity-tickets`. Use the lowercase hexadecimal ticket as the key and `player:<id>` or `spectator:<id>` as the value. IDs allow 1–128 ASCII letters, digits or -_.:@. Send the raw bytes in ConnectionData over a protected connection. Never log tickets. Use a new ticket for every attempt, including retries after spawn failure. An identity provider and ticket issuer are outside this sample.
+
+Ingress asynchronously reads and conditionally deletes the matching record before placement. The gameplay shard receives the role and TicketUserId, never the ticket. It runs ConnectionApprovalCallback synchronously before creating the actor. Keep I/O out of this callback. Pending is supported in Editor Loopback only. Ingress rejection precedes the Unity callback. V1 clients receive a transport error or timeout, while the shard exposes gameplay denial text via OnConnectionRejected.
+
+Enable Require Ticket on the deciding server and call JoinWithTicket on the client. Leave it disabled for Editor Loopback.
