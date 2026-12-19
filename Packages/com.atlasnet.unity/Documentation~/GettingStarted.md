@@ -14,7 +14,7 @@ Open **Starter Kit → Scenes → StarterKit** and press Play. The manager prefa
 
 1. Drag `Packages/AtlasNet Unity/Runtime/AtlasNetManager.prefab` into your scene. Leave **Backend Override** empty for the built-in native adapter and turn off **Editor Loopback** for remote Play Mode tests.
 2. Register the same network prefabs on the clients and the shard player builds. A Unity shard launched by AtlasNet starts as a server using the IPC arguments supplied by the shard module.
-3. Set **Address** and **Port** on **AtlasNet Transport** to the AtlasNet client endpoint, then call `StartClient()`. The bundled Windows client uses UDP. Browser builds use a WebSocket endpoint. Configure listeners in the AtlasNet deployment.
+3. Set **Address** and **Port** on **AtlasNet Transport** to the AtlasNet client endpoint, then call `StartClient()`. The bundled Windows client uses UDP. Browser builds share that destination by default. Enable **Override WebSocket Endpoint** for a separate browser host, path or port. For HTTPS pages select **Use Secure WebSockets** and configure a TLS listener or proxy. See Developer Reference 01. Configure listeners in the AtlasNet deployment.
 
 The AtlasNet adapter currently supports the Unity shard connection, entity lifecycle, transform and Animator replication, variables, and routed entity RPCs. Named messages and client-requested spawning remain unavailable with this adapter.
 

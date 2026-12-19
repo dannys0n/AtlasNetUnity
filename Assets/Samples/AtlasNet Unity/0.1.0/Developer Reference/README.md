@@ -52,6 +52,14 @@ if (NetworkManager.TryGetPeerMetrics(session, out var bytesSent, out var ping))
 - **Handoff state** preserves simulation details when responsibility moves between workers. Use a replicated value for anything a client must display.
 - **Prediction** can replay the same input. Keep one-shot effects outside replay. Choose one motor per root and test corrections against a real shard.
 
+### 01 · Manager and transport
+
+Under **Prefab Settings**, keep Force Same Prefabs enabled and register the Default Player Prefab in Network Prefabs Lists. The native shard creates the admission actor automatically. **AtlasNet Settings** contains shard processing and backend overrides. **Editor Testing** controls loopback only.
+
+The manager shows its required **Network Transport** component. Configure **Connection Data** there. For local Soccer use the server host and UDP port 5919. Enable **Override WebSocket Endpoint** for a browser listener on port 5921. For HTTPS hosting, select **Use Secure WebSockets** and supply the TLS proxy host, optional path and port (typically 443). The component configures the client destination only.
+
+See `SessionExamples.ConnectWithWebEndpoint`. A browser override takes precedence over shared connection data, including a destination provided at runtime. Call `ClearWebSocketEndpoint()` before joining to return to the shared destination. Leave the override off for QR links that supply their own WebSocket address.
+
 Transport capability and interest behavior depend on the backend. Editor Loopback cannot reproduce cross-worker handoffs.
 
 ## Trying the snippets

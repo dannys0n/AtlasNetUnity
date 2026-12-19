@@ -22,6 +22,19 @@ namespace AtlasNet.Samples.DeveloperReference
             manager.StartClient();
         }
 
+        // Configure before StartClient. Browser builds select the override automatically.
+        public void ConnectWithWebEndpoint(string nativeHost, ushort udpPort,
+            string webHost, ushort webPort, bool secure)
+        {
+            if (manager.UsesEditorLoopback || manager.IsRunning) return;
+            manager.ConfigureConnection(nativeHost, udpPort);
+            manager.NetworkTransport.SetWebSocketEndpoint(webHost, webPort, secure);
+            manager.StartClient();
+        }
+
+        // Call after shutdown to share Connection Data again.
+        public void UseSharedEndpoint() => manager.NetworkTransport.ClearWebSocketEndpoint();
+
         public void Leave() => manager.Shutdown();
     }
 }
