@@ -56,7 +56,7 @@ Putting a `NetworkObject` in a scene or calling ordinary `Instantiate` does not 
 | **Network Settings → Tick Rate** | Networking and `OnNetworkTick` cadence; default `30` |
 | **AtlasNet Transport → Address / Port** | Client destination; defaults `127.0.0.1:7777` |
 | **Shard Inbox Budget (ms)** | Soft time limit for draining the Linux shard inbox per frame. Tick rate is configured separately. |
-| **Connection Approval** | When enabled, assign `NetworkManager.ConnectionApproval` before starting the session to decide whether to admit a player or spectator. |
+| **Connection Approval** | When enabled, assign `NetworkManager.ConnectionApprovalCallback` before startup on every admission shard. See Developer Reference 08 for a maintenance gate and spawn placement. |
 | **Editor Loopback** | Use a single in-process host in Play Mode. Disable to connect to AtlasNet. |
 | **Start Automatically** | Call `StartHost()` from the manager’s `Start()`. Disable to initialize gameplay or display a menu before starting manually. Player builds ignore both switches. |
 | **Backend Override** | Optional custom provider. When empty with Loopback off, the manager selects the AtlasNet adapter. |

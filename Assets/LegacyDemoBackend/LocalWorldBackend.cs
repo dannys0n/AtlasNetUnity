@@ -439,12 +439,12 @@ namespace AtlasNet
             // Do not create a player until that distinction is known.
         }
 
-        private void SpawnPlayer(SessionId session)
+        private void SpawnPlayer(SessionId session, NetworkManager.ConnectionApprovalResponse decision = null)
         {
             if (!IsServer || playerPrefab == null) return;
-            Vector3 position = PlayerSpawnPosition != null
-                ? PlayerSpawnPosition(session) : playerPrefab.transform.position;
-            Spawn(playerPrefab, position, playerPrefab.transform.rotation, session);
+            if (decision?.CreatePlayerObject == false) return;
+            Vector3 position = decision?.Position ?? PlayerSpawnPosition?.Invoke(session) ?? playerPrefab.transform.position;
+            Spawn(playerPrefab, position, decision?.Rotation ?? playerPrefab.transform.rotation, session);
         }
 
         private void OnDisconnected(SessionId session)
@@ -725,7 +725,16 @@ namespace AtlasNet
                             ReceiveNamedMessage(sender, reader);
                             break;
                         case Packet.ClientHello:
-                            if (IsServer && !isWorker) { ValidateHello(reader,true); var admission=reader.ReadBytes(); if(reader.HasRemaining)throw new InvalidOperationException("Trailing client admission data."); if(runtime.ConnectionApproval==null||runtime.ConnectionApproval(sender,admission))AcceptClient(sender);else BeginDisconnect(sender, "Connection approval rejected."); }
+                            if (IsServer && !isWorker)
+                            {
+                                ValidateHello(reader, true);
+                                var admission = reader.ReadBytes();
+                                if (reader.HasRemaining) throw new InvalidOperationException("Trailing client admission data.");
+                                var decision = runtime.EvaluateConnectionApproval(sender, admission, requiresPlayerObject: false);
+                                if (decision.Approved) AcceptClient(sender, decision);
+                                else BeginDisconnect(sender, System.Text.Encoding.UTF8.GetByteCount(decision.Reason) <= MaxDisconnectReasonBytes
+                                    ? decision.Reason : "Connection approval rejected.");
+                            }
                             break;
                         case Packet.WorkerHello:
                             if (IsServer && !isWorker) { ValidateHello(reader); AcceptWorker(sender); }

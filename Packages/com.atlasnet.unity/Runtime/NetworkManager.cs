@@ -97,7 +97,6 @@ namespace AtlasNet
             if(backend!=null&&backend.IsRunning)throw new InvalidOperationException("Stop networking before changing backend.");
             backend?.Stop();backend=null;backendProvider=provider;
         }
-        public Func<SessionId,byte[],bool> ConnectionApproval { get; set; }
         public byte[] ConnectionData { get; set; }=Array.Empty<byte>();
         private IWorldBackend Backend
         {

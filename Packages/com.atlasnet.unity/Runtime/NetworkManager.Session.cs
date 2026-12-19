@@ -21,7 +21,7 @@ namespace AtlasNet
         private int protocolVersion;
         [SerializeField, Tooltip("Reject sessions with a different registered prefab set.")]
         private bool forceSamePrefabs = true;
-        [SerializeField, Tooltip("Require a ConnectionApproval callback before spawning any player or spectator.")]
+        [SerializeField, Tooltip("Require an approval handler before spawning any player or spectator.")]
         private bool connectionApproval;
         /// <summary>Optional local filter evaluated before each native remote replica creation.
         /// Return false to defer until a later snapshot. Owned entities are always admitted.
@@ -62,18 +62,6 @@ namespace AtlasNet
         private bool clockReceived;
         private uint serverOffset;
         private ulong registryFingerprint;
-
-        internal bool Approve(SessionId session, byte[] data)
-        {
-            var approve = ConnectionApproval;
-            if (approve == null) return !connectionApproval;
-            try { return approve(session, data); }
-            catch (Exception error)
-            {
-                Log(LogType.Error, $"Connection approval failed: {error.Message}");
-                return false;
-            }
-        }
 
         private void FingerprintRegistry()
         {

@@ -11,7 +11,7 @@ Open **Scenes/DeveloperReference** and expand the single root in the Hierarchy. 
 | 05 Interest and worker handoff | NetworkInterestSource and authority-only state | HandoffState for transferring a cooldown between workers |
 | 06 Predicted character | CharacterController and PredictedCharacterController | Inspect the direct child assigned to Visual Root |
 | 07 Custom prediction | A custom motor with no NetworkTransform | PredictionExamples for [Replicate], [Reconcile], input and state serialization |
-| 08 Connection management | Session callbacks, approval and custom spawn positions | ConnectionManagement |
+| 08 Connection management | Approval, rejection reasons and spawn placement | ConnectionManagement |
 | 09 Advanced replication | Read/write permissions, three RPC delivery modes and paired snapshot serialization | AdvancedReplication |
 | 10 Spatial networking | Native client replica admission and cross-entity authority RPCs | ReplicaFiltering on the parent and SpatialNetworking on the child |
 | 11 Networking utilities | Local and estimated server clocks, peer capabilities, metrics and named messaging | NetworkingUtilities |
@@ -56,7 +56,7 @@ Transport capability and interest behavior depend on the backend. Editor Loopbac
 
 ## Trying the snippets
 
-- **08** Assign the approval and spawn callbacks before starting. If your setup requires other systems, disable Start Automatically and start manually after initialization. One script should own each delegate slot. Approval here checks a maintenance flag, not credentials.
+- **08** Enable Connection Approval and assign one handler before startup on each admission shard. Toggle Accepting Players off to exercise rejection. The server receives the policy reason through OnConnectionRejected. Read DisconnectReason inside OnClientDisconnectCallback on the client. Editor Loopback receives the exact message. Native clients receive the transport error, possibly before assignment of a session ID. This example gates maintenance only. Never treat the payload or spectator flag as proof of identity.
 - **09** Use the same snapshot field order and types on both ends. The extra snapshot illustrates serialization, not an independent update schedule. RPC delivery is a request subject to transport capabilities.
 - **10** Add ReplicaFiltering to a scene object before connecting. Filtering native replica creation does not reduce server traffic. Call HitFrom on a target from a server-authoritative source in the same world. The target worker validates the interaction. Use a multi-shard deployment to test routing.
 - **11** Call InspectPeer with the peer's SessionId. ServerTime is an estimate on clients. A capability mask of zero means no features were reported. SendLocalTick demonstrates named messaging only in Editor Loopback. Native shards currently use entity RPCs for this purpose.

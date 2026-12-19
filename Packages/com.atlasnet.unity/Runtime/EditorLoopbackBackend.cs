@@ -9,6 +9,9 @@ namespace AtlasNet
     {
         readonly NetworkManager runtime;
         readonly Queue<Action> pending = new();
+        NetworkManager.ConnectionApprovalResponse approval;
+        double deadline;
+        bool starting;
         float elapsed;
         ulong nextEntity = 1;
 
@@ -18,7 +21,7 @@ namespace AtlasNet
         public bool IsServer => IsRunning;
         public bool IsClient => IsRunning;
         public bool IsHost => IsRunning;
-        public SessionId LocalSession => IsRunning ? new SessionId(1) : default;
+        public SessionId LocalSession => IsRunning && approval == null ? new SessionId(1) : default;
         public uint Tick { get; private set; }
         public int TrackedEntityCount => runtime.SpawnedCount;
         public int RemoteClientCount => 0;
@@ -56,11 +59,35 @@ namespace AtlasNet
 
         public void StartHost()
         {
-            if (IsRunning) throw new InvalidOperationException("NetworkManager is already running.");
+            if (IsRunning || starting) throw new InvalidOperationException("NetworkManager is already running.");
             ValidateRegistry();
             runtime.ResetConnectionDiagnostics();
-            if (!runtime.Approve(new SessionId(1), runtime.ConnectionData ?? Array.Empty<byte>()))
-                throw new InvalidOperationException("Loopback connection was not approved.");
+            starting = true;
+            try
+            {
+                approval = runtime.BeginApproval(new SessionId(1), runtime.ConnectionData, false);
+                deadline = Time.realtimeSinceStartupAsDouble + runtime.LoopbackApprovalTimeout;
+                IsRunning = true;
+                if (!approval.Pending) CompleteApproval(true);
+            }
+            finally { starting = false; }
+        }
+
+        void CompleteApproval(bool synchronous)
+        {
+            var response = approval;
+            approval = null;
+            bool expired = !synchronous && Time.realtimeSinceStartupAsDouble >= deadline;
+            if (expired || !response.Approved)
+            {
+                IsRunning = false;
+                string reason = runtime.RejectConnection(new SessionId(1),
+                    expired ? "Connection approval timed out." : response.Reason);
+                runtime.ReportDisconnectReason(reason);
+                SessionLeft?.Invoke(new SessionId(1));
+                if (synchronous) throw new InvalidOperationException(reason);
+                return;
+            }
             elapsed = 0;
             Tick = 0;
             IsRunning = true;
@@ -69,8 +96,9 @@ namespace AtlasNet
                 ServerStarted?.Invoke();
                 if (!IsRunning) return;
                 var prefab = runtime.PlayerPrefab;
-                if (prefab != null)
-                    prefab.SpawnAsPlayerObject(LocalSession, runtime);
+                if (response.CreatePlayerObject && prefab)
+                    Spawn(prefab, response.Position ?? PlayerSpawnPosition?.Invoke(LocalSession) ?? prefab.transform.position,
+                        response.Rotation ?? prefab.transform.rotation, LocalSession);
                 if (IsRunning) SessionJoined?.Invoke(LocalSession);
             }
             catch
@@ -85,6 +113,7 @@ namespace AtlasNet
             if (!IsRunning) return;
             var session = LocalSession;
             IsRunning = false;
+            approval = null;
             pending.Clear();
             var ids = new List<EntityId>();
             foreach (var obj in runtime.SpawnedObjects) ids.Add(obj.EntityId);
@@ -96,6 +125,11 @@ namespace AtlasNet
         public void PollAndTick(float deltaTime)
         {
             if (!IsRunning) return;
+            if (approval != null)
+            {
+                if (!approval.Pending || Time.realtimeSinceStartupAsDouble >= deadline) CompleteApproval(false);
+                return;
+            }
             elapsed += deltaTime;
             float interval = 1f / runtime.TickRate;
             while (IsRunning && elapsed >= interval)
@@ -117,7 +151,7 @@ namespace AtlasNet
 
         public NetworkObject Spawn(NetworkObject prefab, Vector3 position, Quaternion rotation, SessionId owner = default)
         {
-            if (!IsRunning || (owner.Value != 0 && owner != LocalSession))
+            if (!IsRunning || approval != null || (owner.Value != 0 && owner != LocalSession))
                 throw new InvalidOperationException("Spawn requires the active loopback host and a local owner.");
             if (!prefab || !runtime.TryGetRegisteredPrefab(prefab.PrefabId, out var registered) || registered != prefab)
                 throw new InvalidOperationException("The network prefab must be registered.");

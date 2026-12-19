@@ -291,11 +291,12 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         if (manager.TryGet(id, out var existing)) return existing.OwnerSession == owner;
         foreach (var player in manager.SpawnedObjects)
             if (player.OwnerSession == owner) return false;
-        if (!manager.Approve(owner, admission)) return false;
+        var approval = manager.EvaluateConnectionApproval(owner, admission, spectator);
+        if (!approval.Approved) return false;
         var position = (JArray)request["position"];
         var placement = new Vector3(position[0].Value<float>(), position[2].Value<float>(), position[1].Value<float>());
-        var spawn = spectator ? placement : PlayerSpawnPosition?.Invoke(owner) ?? placement;
-        manager.CreateReplica(prefab, id, owner, spawn, Quaternion.identity, LocalWorkerId, 1);
+        var spawn = approval.Position ?? (spectator ? placement : PlayerSpawnPosition?.Invoke(owner) ?? placement);
+        manager.CreateReplica(prefab, id, owner, spawn, approval.Rotation ?? Quaternion.identity, LocalWorkerId, 1);
         awaitingFirstClientCommand.Add(id);
         if (!spectator) SessionJoined?.Invoke(owner);
         return true;
@@ -350,7 +351,8 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         awaitingFirstClientCommand.Clear();
         OnStopped();
         frozen.Clear();
-        if (!wasServer && session.Value != 0) SessionLeft?.Invoke(session);
+        // A failed handshake has no assigned session ID.
+        if (!wasServer) SessionLeft?.Invoke(session);
         Stopped?.Invoke(wasServer, !wasServer);
     }
 

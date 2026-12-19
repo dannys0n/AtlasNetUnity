@@ -353,10 +353,10 @@ namespace AtlasNet
             }
         }
 
-        private void AcceptClient(SessionId session)
+        private void AcceptClient(SessionId session, NetworkManager.ConnectionApprovalResponse decision)
         {
             if (workerSessions.Contains(session) || !clientSessions.Add(session)) return;
-            bool radiusInterest = playerPrefab != null &&
+            bool radiusInterest = decision.CreatePlayerObject && playerPrefab != null &&
                 playerPrefab.GetComponent<NetworkInterestSource>() != null;
             if (radiusInterest) clientResidents.Add(session, new HashSet<EntityId>());
             using (var writer = new NetWriter())
@@ -368,14 +368,14 @@ namespace AtlasNet
             if (radiusInterest)
             {
                 // Establish the owned source first to identify its authoring worker.
-                SpawnPlayer(session);
+                SpawnPlayer(session, decision);
                 RefreshClientInterest(session);
             }
             else
             {
                 foreach (var entity in directory.Values)
                     if (IsObserver(entity.Id, session)) SendTo(session, MakeSpawn(entity, session));
-                SpawnPlayer(session);
+                SpawnPlayer(session, decision);
             }
             // Reliable ordering makes this a completion barrier for initial replicas.
             SendClientRoster(session, Packet.ClientReady);

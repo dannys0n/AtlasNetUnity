@@ -74,6 +74,8 @@ namespace AtlasNet.Editor
                 }
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("protocolVersion"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("connectionApproval"));
+                if (serializedObject.FindProperty("editorLoopback").boolValue)
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("loopbackApprovalTimeout"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("forceSamePrefabs"));
                 var provider = serializedObject.FindProperty("backendProvider");
                 EditorGUILayout.PropertyField(provider, new GUIContent("Backend Override", "Leave empty to use AtlasNet unless Editor Loopback is enabled."));

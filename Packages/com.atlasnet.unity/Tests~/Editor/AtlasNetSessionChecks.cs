@@ -63,6 +63,45 @@ public static class AtlasNetSessionChecks
         try { m.StartHost(); throw new Exception("Approval did not fail closed"); } catch(InvalidOperationException) { }
         Require(!m.IsRunning,"Rejected client started");
         m.ConnectionData = new byte[]{7};
+        string rejected = null, disconnected = null;
+        m.OnConnectionRejected += (id, reason) => rejected = reason;
+        m.OnClientDisconnectCallback += id => disconnected = m.DisconnectReason;
+        m.ConnectionApprovalCallback = (request, response) => response.Reason = "Maintenance";
+        try { m.StartHost(); throw new Exception("Denied client started"); } catch (InvalidOperationException) { }
+        Require(!m.IsRunning && rejected == "Maintenance" && disconnected == rejected && m.SpawnedCount == 0, "Rejection reason");
+        NetworkManager.ConnectionApprovalResponse pending = null;
+        m.ConnectionApprovalCallback = (request, response) =>
+        {
+            response.Pending = true;
+            pending = response;
+            response.Approved = request.ClientNetworkId.Value == 1 && request.Payload[0] == 7;
+        };
+        Require(!m.EvaluateConnectionApproval(new SessionId(1), m.ConnectionData).Approved, "Synchronous pending");
+        m.StartHost();
+        Require(!m.IsConnectedClient && m.SpawnedCount == 0, "Pending admission");
+        pending.Position = Vector3.right;
+        pending.Rotation = Quaternion.Euler(0, 90, 0);
+        pending.Pending = false;
+        var loop = (IWorldBackend)typeof(NetworkManager).GetProperty("Backend", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(m);
+        loop.PollAndTick(0);
+        Require(m.LocalPlayer && m.LocalPlayer.transform.position == Vector3.right &&
+            Quaternion.Angle(m.LocalPlayer.transform.rotation, pending.Rotation.Value) < .1f && m.DisconnectReason == "", "Delayed placement");
+        m.Shutdown();
+        m.StartHost();
+        m.Shutdown();
+        pending.Pending = false;
+        loop.PollAndTick(0);
+        Require(!m.IsRunning && m.SpawnedCount == 0, "Cancelled admission");
+        m.StartHost();
+        loop.GetType().GetField("deadline", BindingFlags.NonPublic | BindingFlags.Instance).SetValue(loop, -1d);
+        loop.PollAndTick(0);
+        Require(!m.IsRunning && disconnected == "Connection approval timed out.", "Timeout");
+        m.ConnectionApprovalCallback = (request, response) => { response.Approved = true; response.CreatePlayerObject = false; };
+        Require(!m.EvaluateConnectionApproval(new SessionId(1), m.ConnectionData).Approved, "Native actor required");
+        m.StartHost();
+        Require(m.IsConnectedClient && !m.LocalPlayer, "Loopback without player");
+        m.Shutdown();
+        m.ConnectionApprovalCallback = null;
         m.ConnectionApproval=(id,data)=>data.Length==1 && data[0]==7;
         m.StartHost();
         Require(m.LocalPlayer && m.LocalPlayer.IsLocalPlayer && m.LocalPlayer.IsPlayerObject,"Player lifecycle");
@@ -124,6 +163,17 @@ public static class AtlasNetSessionChecks
         m.ValidateRegistry();
         var adapter=(NativeShardBackend)typeof(NetworkManager).GetProperty("Backend",internalMethod).GetValue(m);
         var clientField=typeof(NativeShardBackend).GetField("client",internalMethod);
+        m.ConnectionApproval = null;
+        m.ConnectionApprovalCallback = (request, response) => response.Reason = "World closed";
+        var spawn = typeof(NativeShardBackend).GetMethod("SpawnPlayer", internalMethod);
+        var requestJson = Newtonsoft.Json.Linq.JObject.Parse("{'entity':101,'client':12,'position':[1,2,3]}");
+        Require(!(bool)spawn.Invoke(adapter, new object[]{requestJson}) && rejected == "World closed" &&
+            m.SpawnedCount == 0 && m.DisconnectReason == "", "Native shard denial");
+        clientField.SetValue(adapter,Activator.CreateInstance(clientField.FieldType,true));
+        m.ReportTransportFailure("Handshake rejected");
+        Require(disconnected == "Handshake rejected" && !m.IsRunning, "Pre-session disconnect");
+        m.ReportDisconnectReason("");
+        m.ConnectionApprovalCallback = null;
         clientField.SetValue(adapter,Activator.CreateInstance(clientField.FieldType,true));
         void Packet(uint signal, Action<NetWriter> fill){
             using var data=new NetWriter();

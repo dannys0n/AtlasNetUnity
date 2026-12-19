@@ -15,6 +15,10 @@ See [backend compatibility](./backends.md) before choosing a startup or messagin
 | `StartServer()` | Start the server role. The native adapter expects shard IPC launch arguments. |
 | `StartWorker()` | Backend-specific server entry point. AtlasNet launches shards separately. |
 | `StartClient()` | Join the world as a client |
+| `ConnectionApprovalCallback` | Set `response.Approved` and optionally `Reason`, `Position` and `Rotation`. Use one handler. The legacy Boolean `ConnectionApproval` is an alternative. |
+| `OnConnectionRejected` | Server receives the rejected session ID and policy reason. |
+| `DisconnectReason` | Read in `OnClientDisconnectCallback`. A failed native handshake can have session ID zero. |
+| `EvaluateConnectionApproval(...)` | Synchronous backend providers call this before admitting a session. |
 | `Stop()` | Stop this local session/role |
 | `Spawn(prefab, position, rotation, owner = default)` | Spawn from a running host or active shard; returns `NetworkObject` |
 | `RequestSpawn(source, prefab, position, rotation, owner = default)` | Backend-dependent spawn request; unavailable on the native adapter |
@@ -28,6 +32,8 @@ See [backend compatibility](./backends.md) before choosing a startup or messagin
 | `PlayerSpawnPosition` | Optional session-to-position callback for automatic player spawning |
 | `IsRunning`, `IsServer`, `IsClient`, `IsHost`, `IsWorker` | Process/session role state |
 | `LocalWorkerId`, `WorkerCount`, `LocalAuthorityCount`, `GhostCount`, `PendingHandoffCount` | Local-worker diagnostics |
+
+Editor Loopback supports pending approval and avatarless joins. Clear `Pending` last on the Unity main thread before the approval timeout. Native shards must decide synchronously and spawn the configured player or observer. The current native ingress accepts only the default player payload or reserved spectator marker. It returns a transport error to rejected clients. The detailed policy reason stays on the deciding shard. Treat connection data as untrusted.
 
 See [manager source](https://github.com/dannys0n/AtlasNetUnity/blob/main/Packages/com.atlasnet.unity/Runtime/NetworkManager.cs) and its [local-worker partial](https://github.com/dannys0n/AtlasNetUnity/blob/main/Packages/com.atlasnet.unity/Runtime/NetworkManager.LocalWorkers.cs).
 
