@@ -90,7 +90,7 @@ namespace AtlasNet
         public bool SyncPosition => syncPosition;
         public bool SyncRotation => syncRotation;
         public bool InLocalSpace => inLocalSpace;
-        public bool Interpolate { get => interpolate; set { interpolate = value; ResetPose(); } }
+        public bool Interpolate { get => interpolate; set { if (interpolate != value) { interpolate = value; ResetPose(); } } }
         public bool InterpolateOwner => interpolateOwner;
         public float PositionThreshold { get => positionThreshold; set => positionThreshold = Mathf.Max(0, value); }
         public float RotAngleThreshold { get => rotationThreshold; set => rotationThreshold = Mathf.Max(0, value); }

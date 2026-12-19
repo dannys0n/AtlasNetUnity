@@ -82,6 +82,9 @@ namespace AtlasNet
                 foreach (char ch in key) hash = unchecked((hash ^ ch) * 1099511628211UL);
                 hash = unchecked(hash * 1099511628211UL);
             }
+            // A prefab can be registered on both peers but assigned a different role.
+            if (playerPrefab)
+                foreach (char ch in playerPrefab.PrefabId) hash = unchecked((hash ^ ch) * 1099511628211UL);
             registryFingerprint = hash;
         }
 

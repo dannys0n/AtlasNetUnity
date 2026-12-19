@@ -175,6 +175,17 @@ namespace AtlasNet
             if (!Singleton) Singleton = this;
             if (runInBackground) Application.runInBackground = true;
         }
+        private void Start()
+        {
+#if UNITY_SERVER || UNITY_STANDALONE_LINUX
+            // A custom provider owns its startup (for example Soccer assigns spawn positions first).
+            if (backendProvider || UsesEditorLoopback || IsRunning) return;
+            var args = Environment.GetCommandLineArgs();
+            if (Array.IndexOf(args, "-atlasnet-socket") >= 0 && Array.IndexOf(args, "-atlasnet-shard") >= 0)
+                StartWorker();
+#endif
+        }
+
         private void Update() => Backend.PollAndTick(Time.deltaTime);
         private void LateUpdate() => (backend as IFlushableWorldBackend)?.FlushSend();
         private void OnDestroy()
