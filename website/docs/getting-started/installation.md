@@ -20,7 +20,7 @@ https://github.com/dannys0n/AtlasNetUnity.git?path=/Packages/com.atlasnet.unity#
 Unity imports the runtime, editor inspectors, and RPC code generator as a package. Your gameplay scripts and prefabs stay in your project's `Assets` folder; you should not copy package runtime files there.
 
 :::tip Pin a revision for repeatable projects
-`#main` follows the development branch. For a reproducible project, replace it with a verified commit hash or an existing release tag. Do not assume a package version implies a matching Git tag.
+Use `#main` for the current release. Unity locks Git dependencies to a commit. To pick up newer changes, update the Git package in Package Manager. Pin a commit hash if your team needs an exact revision.
 :::
 
 Unity can also install from a local `Packages/com.atlasnet.unity/package.json` checkout when you are developing the framework itself.
@@ -29,7 +29,7 @@ Unity can also install from a local `Packages/com.atlasnet.unity/package.json` c
 
 In Package Manager, select **AtlasNet Unity → Samples**. Import **Starter Kit** or another example. Unity copies each import into `Assets/Samples/AtlasNet Unity/<package version>/`. Keep local edits separate when upgrading. The milestone presentations and shooter assets are excluded.
 
-Use a URP project for all three samples. For Native Soccer, also import TMP Essential Resources. Open **NativeSoccer** and connect to an AtlasNet backend running the matching scene and prefab list.
+Use a URP project for the playable samples. For Native Soccer, also import TMP Essential Resources. Open **NativeSoccer** and connect to an AtlasNet backend running the matching scene and prefab list.
 
 ## Input settings
 

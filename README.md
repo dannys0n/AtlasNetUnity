@@ -12,6 +12,8 @@ In Unity Package Manager, choose **Install package from Git URL** and paste:
 https://github.com/dannys0n/AtlasNetUnity.git?path=/Packages/com.atlasnet.unity#main
 ```
 
+For an Inspector tour and copyable code snippets, import **Developer Reference**.
+
 In Package Manager, open **AtlasNet Unity → Samples**. Import **Starter Kit**. Open **StarterKit** under `Assets/Samples/AtlasNet Unity/` and press Play. To connect to a deployed AtlasNet world, turn off **Editor Loopback** on the NetworkManager and use a scene with the same registered prefabs as the shard.
 
 [Documentation](https://dannys0n.github.io/AtlasNetUnity/) Â· [M3 presentation](https://dannys0n.github.io/AtlasNetUnity/m3/)
