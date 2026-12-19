@@ -4,11 +4,29 @@ using UnityEngine;
 
 namespace AtlasNet.Editor
 {
+    [CustomEditor(typeof(AtlasNetTransport))]
+    internal sealed class AtlasNetTransportEditor : UnityEditor.Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            var transport = (AtlasNetTransport)target;
+            var manager = transport.GetComponent<NetworkManager>();
+            using (new EditorGUI.DisabledScope(Application.isPlaying && manager && manager.IsRunning))
+            {
+                serializedObject.Update();
+                foreach (var name in new[] { "address", "port", "connectTimeout", "disconnectTimeout" })
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(name));
+                serializedObject.ApplyModifiedProperties();
+            }
+            EditorGUILayout.HelpBox("Native clients use UDP. Browser clients use WebSockets. Timeouts are in seconds. Transport and ingress limits still apply.", MessageType.Info);
+        }
+    }
+
     [CustomEditor(typeof(NetworkManager))]
     [CanEditMultipleObjects]
     internal sealed class NetworkManagerEditor : UnityEditor.Editor
     {
-        private bool showTransportTuning;
+
         public override void OnInspectorGUI()
         {
             serializedObject.Update();
@@ -22,28 +40,18 @@ namespace AtlasNet.Editor
             using (new EditorGUI.DisabledScope(running))
             {
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("tickRate"), new GUIContent("Tick Rate"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("localAddress"), new GUIContent("Local Address"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("port"), new GUIContent("Port"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("runInBackground"));
+                if (targets.Length == 1 && !((NetworkManager)target).NetworkTransport)
+                {
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("localAddress"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("port"));
+                    if (GUILayout.Button("Add AtlasNet Transport"))
+                        Undo.AddComponent<AtlasNetTransport>(((NetworkManager)target).gameObject);
+                }
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("editorLoopback"), new GUIContent("Editor Loopback", "Run one in-process host without backend services. Editor only."));
                 var provider = serializedObject.FindProperty("backendProvider");
                 EditorGUILayout.PropertyField(provider, new GUIContent("Backend Override", "Leave empty to use AtlasNet unless Editor Loopback is enabled."));
-                if (provider.objectReferenceValue != null)
-                {
-                    showTransportTuning = EditorGUILayout.Foldout(showTransportTuning, "Custom Backend Transport", true);
-                    if (showTransportTuning)
-                    {
-                        using (new EditorGUI.IndentLevelScope())
-                        {
-                            EditorGUILayout.PropertyField(serializedObject.FindProperty("serverTransport"));
-                            EditorGUILayout.PropertyField(serializedObject.FindProperty("clientTransport"));
-                            EditorGUILayout.PropertyField(serializedObject.FindProperty("listenAddress"));
-                            EditorGUILayout.PropertyField(serializedObject.FindProperty("transportProvider"));
-                            EditorGUILayout.PropertyField(serializedObject.FindProperty("udpDisconnectTimeoutMS"));
-                            EditorGUILayout.PropertyField(serializedObject.FindProperty("webSocketDisconnectTimeoutMS"));
-                        }
-                    }
-                }
-                EditorGUILayout.HelpBox("AtlasNet listeners are configured by the backend deployment. Editor Loopback starts a single local host.", MessageType.None);
+                EditorGUILayout.HelpBox("Set the client endpoint on AtlasNet Transport. The deployment starts shard workers and configures listeners. Editor Loopback only affects Play Mode.", MessageType.None);
                 EditorGUILayout.Space();
                 EditorGUILayout.LabelField("Prefab Settings", EditorStyles.boldLabel);
                 var player = serializedObject.FindProperty("playerPrefab");
@@ -91,7 +99,6 @@ namespace AtlasNet.Editor
                     }
                     else
                     {
-                        if (GUILayout.Button("Start Shard Worker")) manager.StartWorker();
                         if (GUILayout.Button("Join as Client")) manager.StartClient();
                     }
                 }
