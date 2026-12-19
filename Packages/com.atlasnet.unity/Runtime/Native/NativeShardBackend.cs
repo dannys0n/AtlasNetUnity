@@ -223,7 +223,9 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
                 byte behaviour = request.Value<byte>("behaviour");
                 uint method = request.Value<uint>("method");
                 byte[] arguments = request["payload"].ToObject<byte[]>();
-                if (behaviour == AdapterBehaviour)
+                if (behaviour == AdapterBehaviour && method == OwnedObjectCommand)
+                    ReceiveOwnedCommand(obj, arguments);
+                else if (behaviour == AdapterBehaviour)
                     ReceiveSampleAuthorityCommand(obj, method, arguments);
                 else
                     manager.DispatchBackendRpc(entity, behaviour, method, arguments, default, RpcDestination.Authority);
@@ -252,7 +254,8 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
                         pong.WriteRaw(arguments);
                         Publish(obj, PingReplySignal, pong, obj.OwnerSession);
                     }
-                    ReceiveSampleClientCommand(obj, method, arguments);
+                    if (method == OwnedObjectCommand) RouteOwnedCommand(obj, arguments);
+                    else ReceiveSampleClientCommand(obj, method, arguments);
                     continue;
                 }
                 manager.DispatchBackendRpc(entity, behaviour, method, arguments, obj.OwnerSession, RpcDestination.Authority);
@@ -564,11 +567,11 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
 
     private void PublishSnapshot(NetworkObject obj)
     {
-        if (obj.OwnerSession.Value != 0)
+        if (obj.OwnerSession.Value != 0 && (obj.IsPlayerObject || IsObserver(obj)))
         {
             using var admission = new NetWriter();
             admission.Write(obj.OwnerSession);
-            admission.Write((byte)(SessionSupportsPing | SessionSupportsRemoteContact |
+            admission.Write((byte)(SessionSupportsPing | SessionSupportsRemoteContact | SessionSupportsOwnedObjects |
                 (scaleInterestEnabled && !IsObserver(obj) ? SessionSupportsScaleInterest : 0)));
             admission.Write(obj.EntityId);
             admission.Write(GetAdmissionTeam(obj));
@@ -641,8 +644,12 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         var obj = behaviour.NetworkObject;
         if (IsClient)
         {
-            if (destination == RpcDestination.Authority && obj.IsOwner)
-                SendClientCommand(behaviour.BehaviourIndex, method, write, behaviour.GetRpcDelivery(method));
+            if (destination != RpcDestination.Authority || !obj.IsOwner) return;
+            var mode = behaviour.GetRpcDelivery(method);
+            if (obj.EntityId == admissionEntity || (admissionEntity.Value == 0 && obj.IsPlayerObject))
+                SendClientCommand(behaviour.BehaviourIndex, method, write, mode);
+            else
+                SendOwnedCommand(obj.EntityId, behaviour.BehaviourIndex, method, write, mode);
             return;
         }
         if (!CanSimulate(obj) || destination == RpcDestination.Authority) return;

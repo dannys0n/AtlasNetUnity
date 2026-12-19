@@ -19,6 +19,10 @@ public partial class NativeShardBackend
     private const byte SessionSupportsPing = 1;
     private const byte SessionSupportsRemoteContact = 2;
     private const byte SessionSupportsScaleInterest = 4;
+    private const byte SessionSupportsOwnedObjects = 8;
+    private const uint OwnedObjectCommand = 0x415510;
+    private EntityId admissionEntity;
+    private bool routesOwnedObjects;
     private bool scaleInterestSupported;
     private readonly System.Collections.Generic.HashSet<EntityId> visibleScaleEntities = new();
     public const uint RemoteBallContactMethod = 2;
@@ -154,6 +158,8 @@ public partial class NativeShardBackend
         regionLastSeen.Clear();
         regionGeneration = 0;
         regionApplyAt = 0;
+        admissionEntity = default;
+        routesOwnedObjects = false;
         LocalSession = default;
         pingSupported = false;
         pendingPingId = 0;
@@ -274,9 +280,9 @@ public partial class NativeShardBackend
     }
 
     private void QueueClientCommand(byte behaviour, uint method, byte[] contents,
-        NetworkDelivery delivery = NetworkDelivery.ReliableOrdered)
+        NetworkDelivery delivery = NetworkDelivery.ReliableOrdered, uint? stream = null)
     {
-        var packet = EncodeGameplayCommand(behaviour, method, contents, ++nextCommand, delivery);
+        var packet = EncodeGameplayCommand(behaviour, method, contents, ++nextCommand, delivery, stream);
         if (client.Outgoing.Count >= 128)
         {
             if (delivery != NetworkDelivery.ReliableOrdered) return;
@@ -287,13 +293,17 @@ public partial class NativeShardBackend
 
     public static byte[] EncodeGameplayCommand(byte behaviour, uint method, byte[] contents,
         ulong sequence, NetworkDelivery delivery)
+        => EncodeGameplayCommand(behaviour, method, contents, sequence, delivery, null);
+
+    private static byte[] EncodeGameplayCommand(byte behaviour, uint method, byte[] contents,
+        ulong sequence, NetworkDelivery delivery, uint? stream)
     {
         bool reliable = delivery == NetworkDelivery.ReliableOrdered;
         using var payload = new NetWriter();
         payload.Write(reliable ? (byte)0 : (byte)1);
         payload.Write((byte)delivery);
         payload.Write(reliable ? (byte)1 : (byte)0);
-        payload.Write(reliable ? 0u : method);
+        payload.Write(reliable ? 0u : stream ?? method);
         payload.Write(sequence);
         payload.Write(behaviour);
         payload.Write(method);
@@ -427,11 +437,12 @@ public partial class NativeShardBackend
             byte capabilities = reader.HasRemaining ? reader.ReadByte() : (byte)0;
             if (reader.Remaining >= 9)
             {
-                reader.ReadEntityId();
+                admissionEntity = reader.ReadEntityId();
                 reader.ReadByte();
             }
             manager.ReadSessionSettings(reader);
             if (LocalSession.Value != 0) return;
+            routesOwnedObjects = (capabilities & SessionSupportsOwnedObjects) != 0 && admissionEntity.Value != 0;
             LocalSession = session;
             scaleInterestSupported = (capabilities & SessionSupportsScaleInterest) != 0;
             pingSupported = (capabilities & SessionSupportsPing) != 0;
