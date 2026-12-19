@@ -24,6 +24,20 @@ namespace AtlasNetDemo.Tests
             {
                 var archive = scene.GetRootGameObjects().Single();
                 Assert.IsFalse(archive.activeSelf);
+                foreach (string example in new[] { "ConnectionManagement", "AdvancedReplication",
+                    "ReplicaFiltering", "SpatialNetworking", "NetworkingUtilities", "ProviderExamples" })
+                {
+                    var behaviour = archive.GetComponentsInChildren<MonoBehaviour>(true)
+                        .Single(b => b && b.GetType().Name == example);
+                    var fields = new SerializedObject(behaviour).GetIterator();
+                    bool enter = true;
+                    while (fields.NextVisible(enter))
+                    {
+                        enter = false;
+                        if (fields.propertyType == SerializedPropertyType.ObjectReference)
+                            Assert.IsNotNull(fields.objectReferenceValue, $"{example}.{fields.name}");
+                    }
+                }
                 var manager = archive.GetComponentInChildren<NetworkManager>(true);
                 Assert.IsNotNull(manager);
                 manager.ValidateRegistry();
