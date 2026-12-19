@@ -5,21 +5,23 @@ description: A compact source-linked reference for AtlasNet Unity's current publ
 
 This is a hand-written guide to the current small API, not generated coverage of every public member. Full source lives under [Packages/com.atlasnet.unity/Runtime](https://github.com/dannys0n/AtlasNetUnity/tree/main/Packages/com.atlasnet.unity/Runtime). Names are intentionally familiar to NGO users, but AtlasNet is not a drop-in NGO binary/API replacement.
 
+See [backend compatibility](./backends.md) before choosing a startup or messaging API.
+
 ## NetworkManager
 
 | Member | Meaning / constraint |
 | --- | --- |
-| `StartHost()` | Start the first local server plus a local client |
-| `StartServer()` | Start the first local coordinator/server without a client |
-| `StartWorker()` | Join an existing world as an additional simulation worker |
+| `StartHost()` | Start an in-process Editor Loopback host |
+| `StartServer()` | Start the server role. The native adapter expects shard IPC launch arguments. |
+| `StartWorker()` | Backend-specific server entry point. AtlasNet launches shards separately. |
 | `StartClient()` | Join the world as a client |
 | `Stop()` | Stop this local session/role |
-| `Spawn(prefab, position, rotation, owner = default)` | Synchronous canonical first-server spawn; returns `NetworkObject` |
-| `RequestSpawn(source, prefab, position, rotation, owner = default)` | Spawn request from an authoritative entity, works on joined workers; returns `void` |
+| `Spawn(prefab, position, rotation, owner = default)` | Spawn from a running host or active shard; returns `NetworkObject` |
+| `RequestSpawn(source, prefab, position, rotation, owner = default)` | Backend-dependent spawn request; unavailable on the native adapter |
 | `Despawn(obj)` | Canonical despawn or eligible authoritative-worker request |
 | `TryGet(id, out obj)` | Look up a **local resident** entity replica |
 | `SpawnedObjects`, `SpawnedCount` | Live local replicas, not every world entity |
-| `TrackedEntityCount` | Canonical directory size on the first server; not proof of local simulation |
+| `TrackedEntityCount` | Backend-reported tracked count |
 | `GetTransportCapabilities(peer)`, `TryGetPeerMetrics(peer, out sent, out ping)` | Connection capabilities and available outgoing-byte and round-trip metrics |
 | `Tick`, `TickRate` | Current network tick and configured cadence |
 | `SessionJoined`, `SessionLeft` | Session lifecycle events; not a durable account/reconnect system |
@@ -41,6 +43,10 @@ See [manager source](https://github.com/dannys0n/AtlasNetUnity/blob/main/Package
 | Protected cross-entity request helper | `SendAuthorityFrom(NetworkObject source, string name, params object[] arguments)` on the target behaviour |
 
 Attach behaviours to the network root. Override pairs consistently and keep matching prefab schemas. `WriteExtraSnapshot` is an advanced custom-state extension; most game state should start with variables/components rather than manual snapshot code.
+
+`NetworkManager.LocalPlayer` can be null before spawn. Use `IsLocalPlayer` to distinguish the player from other owned objects. `ServerTime` estimates the server clock on a connected client. Call `Shutdown()` to end the session.
+
+The native client checks `NetworkManager.ClientReplicaFilter` before creating a remote replica. Changing the filter does not remove existing replicas. On the shard, `ShardInboxBudgetMs` limits time spent draining incoming messages per frame. A single message can run past that budget.
 
 ## Replicated values and calls
 
@@ -72,7 +78,7 @@ Manual serialization must have a matching read/write layout. The framework does 
 | Type | Important configuration / API |
 | --- | --- |
 | `NetworkPrefabsList` | Reusable `.asset` prefab references, assigned on the manager |
-| `NetworkTransform` | Inspector target, position/rotation toggles, independent `TransformWriter.Server`/`Owner`, interpolation |
+| `NetworkTransform` | Inspector target, position, rotation, optional scale, independent `TransformWriter.Server`/`Owner`, interpolation, `UseHalfFloatPrecision` |
 | `NetworkRigidbody` | Root dynamic physics, server/server transform, automatic kinematic replica handling |
 | `PredictedCharacterController`, `PredictedBehaviour<TInput, TState>` | Provisional [client prediction API](../guides/prediction.md) for built-in and custom motors |
 | `NetworkAnimator` | Animator reference, `AnimatorWriter.Server`/`Owner`, `SetTrigger(string)` |

@@ -49,7 +49,7 @@ The persistent count can appear in a late-join snapshot. The flash itself is a t
 | `SendTo.SpecifiedInParams` | The session passed as the first parameter | A targeted response |
 | `SendTo.Everyone` | Local execution plus the server/observer-client relay path | Explicitly client-authored cosmetic multicast |
 
-“Observers” is not every connected client or every entity in the world. A host observing an entity can execute observer visuals locally. The current local backend also mirrors observer/everyone events to interested worker replicas, so keep their bodies cosmetic rather than running damage again on ghosts. `Everyone` does not mean every process irrespective of interest.
+“Observers” is not every connected client or every entity in the world. A host observing an entity can execute observer visuals locally. Keep observer effects cosmetic and apply gameplay writes on the authority. `Everyone` does not mean every process irrespective of interest.
 
 `InvokePermission` controls the **sender**: `Owner`, `Server`, or `Everyone`. The attribute defaults to `Everyone`, but destination-specific checks still apply. For example, an arbitrary observing client cannot invoke an entity's authority request just because that default exists. Use explicit owner/server permissions when they communicate gameplay intent clearly.
 
@@ -95,7 +95,7 @@ For a specified-session RPC, the **first** `SessionId` selects the destination. 
 
 ## Cross-entity server interactions
 
-An authoritative projectile can intersect a local ghost of a player authored on another worker. Do not write that ghost's health directly or pretend it is locally authoritative.
+Cross-entity routing is backend-dependent. Verify ghost-target routing in your deployment before relying on it for cross-shard gameplay. An authoritative projectile can intersect a local ghost of a player authored on another worker. Do not write that ghost's health directly or pretend it is locally authoritative.
 
 Expose a method on the target that routes a server-only authority RPC using the actual authoritative source:
 
@@ -133,3 +133,7 @@ RPC methods must be non-generic instance `void` methods whose names end in `Rpc`
 Payload types are `int`, `float`, `bool`, `string`, `Vector2`, `Vector3`, and `Quaternion`, plus the special `SessionId` positions described above. Custom structs, entity references, arbitrary objects, and collections are not supported payloads today.
 
 Only invoke RPCs after network spawn and before network despawn. Updating code requires matching method signatures and prefab schemas on all participants.
+
+## Additional owned objects
+
+A player and a controlled vehicle can share an owner while different shards simulate them. Send the authority RPC on the object it affects. The native adapter checks the sender against the owner at the entry shard and again at the destination. Gameplay code still needs to validate the requested action.

@@ -9,9 +9,9 @@ Add every spawnable prefab to a `NetworkPrefabsList` assigned to the manager. Ca
 
 The manager's **Default Player Prefab** automatically spawns for connecting sessions. Set it before starting the world. Do not also spawn another player in a session callback unless that is intentionally your own player-spawning strategy.
 
-## First-server spawn
+## Spawn a registered prefab
 
-The current local coordinator (the first server) can spawn synchronously:
+Call this from a running Editor Loopback host or an active AtlasNet shard:
 
 ```csharp
 NetworkObject spawned = manager.Spawn(
@@ -22,43 +22,7 @@ NetworkObject spawned = manager.Spawn(
 
 This fragment assumes `manager` and a registered `NetworkObject pickupPrefab` reference. An optional `SessionId owner` assigns a controlling session; leaving it `default` creates an unowned entity.
 
-:::warning Joined workers cannot call Spawn directly
-`Spawn` currently throws on a joined worker. It is a canonical first-server operation, not a multi-worker gameplay spawning API. For an authoritative entity on any worker, use `RequestSpawn` below.
-:::
-
-## Spawn from authoritative gameplay
-
-Use a spawned entity as the authoritative source for `RequestSpawn`:
-
-```csharp title="ProjectileSpawner.cs"
-using AtlasNet;
-using UnityEngine;
-
-public sealed class ProjectileSpawner : NetworkBehaviour
-{
-    [SerializeField] private NetworkObject projectilePrefab;
-    [SerializeField] private Transform muzzle;
-
-    private void Update()
-    {
-        if (IsOwner && Input.GetMouseButtonDown(0))
-            RequestFireRpc();
-    }
-
-    [Rpc(SendTo.Authority, InvokePermission = RpcInvokePermission.Owner)]
-    private void RequestFireRpc()
-    {
-        NetworkManager.RequestSpawn(
-            NetworkObject, projectilePrefab, muzzle.position, muzzle.rotation);
-    }
-}
-```
-
-Assign the registered projectile prefab and the replicated weapon/muzzle transform in the Inspector. This example demonstrates spawning only: add server ammo/cooldown checks and a correct replicated shot origin for your game. Do not derive remote fire from a local-only camera.
-
-`RequestSpawn` returns **void**. Joined-worker requests are asynchronous; initialize the new projectile in its own `OnNetworkSpawn` rather than expecting an immediately returned instance. The current overload sends prefab, pose, and optional owner—not an arbitrary per-spawn gameplay payload.
-
-For example, a projectile can derive initial direction from its spawn rotation and speed from its prefab configuration. It must simulate only while `HasAuthority`, replicate its server-written transform, and transfer any private velocity/lifetime state needed for handoff.
+On the native adapter, the call waits for AtlasNet entity registration and can time out. Use it for entity creation. The native adapter currently leaves `RequestSpawn` unavailable.
 
 ## Despawn the entity
 
@@ -69,7 +33,7 @@ if (HasAuthority)
     NetworkObject.Despawn();
 ```
 
-Or call `NetworkManager.Despawn(obj)` on an eligible server. A joined worker requests canonical deletion from the coordinator. Do not use ordinary `Destroy` on one replica as a substitute for deleting a live network entity.
+Or call `NetworkManager.Despawn(obj)` on an eligible server. Do not use ordinary `Destroy` on one replica as a substitute for deleting a live network entity.
 
 ## Interest eviction is not deletion
 

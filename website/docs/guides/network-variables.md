@@ -5,6 +5,17 @@ description: Replicate persistent state with explicit read and write permissions
 
 Use `NetworkVariable<T>` for **current state** that a new observer needs: health, ammo, an equipped weapon index, or an aim value. Use an RPC for an event that happens once, such as a cosmetic flash.
 
+## Choose state or a message
+
+| You need to share | Use |
+| --- | --- |
+| A door's current open state, including with players who join later | A network variable |
+| A request to open the door | An owner- or observer-permitted authority RPC, with gameplay validation |
+| A one-time sound when the door opens | An observer RPC |
+| The moving door's pose over time | A network transform with the appropriate writer |
+
+See [RPCs and events](./rpcs.md) to choose the target and invocation permission.
+
 ## A server-written value
 
 Declare and initialize variable fields on a concrete `NetworkBehaviour`. The runtime binds them when the object is spawned; do not create a shared variable instance for multiple behaviours.

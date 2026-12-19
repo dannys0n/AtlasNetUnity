@@ -5,6 +5,8 @@ description: Build a registered player prefab and configure AtlasNet's Unity com
 
 ## Start with a normal Unity prefab
 
+Drag `Packages/com.atlasnet.unity/Runtime/AtlasNetManager.prefab` into an empty scene. If a sample already has a manager, configure that instance.
+
 Clone your working single-player prefab before networking it. Keep the source as a comparison, and leave meshes, animation controllers, cameras, and weapon pivots in their original hierarchy unless networking genuinely requires a change.
 
 A basic setup can look like this:
@@ -35,7 +37,7 @@ Put your own scripts in `Assets` and import the `AtlasNet` namespace. If they be
 2. Create **AtlasNet → Network Prefabs List** through Unity's asset creation menu.
 3. Add the player and other spawnable `NetworkObject` prefabs to the list's **Network Prefabs** list.
 4. Assign the list to **NetworkManager → Network Prefabs Lists**.
-5. Assign the same player to **Default Player Prefab** if it should spawn for connecting sessions.
+5. Assign the same player to **Player Prefab** if it should spawn for connecting sessions.
 
 The default player must also be registered. Leaving it empty is valid if you want to manage player spawning yourself.
 
@@ -52,13 +54,11 @@ Putting a `NetworkObject` in a scene or calling ordinary `Instantiate` does not 
 | Section / field | Purpose |
 | --- | --- |
 | **Network Settings → Tick Rate** | Networking and `OnNetworkTick` cadence; default `30` |
-| **Local Address / Port** | Client destination; defaults `127.0.0.1:7777` |
-| **Dummy Backend Partitioning → Automatic Handoffs** | Enable local backend boundary-based authority movement |
-| **Partition Center / Debug View Extent** | Worker partition origin and debug display crop |
-| **Server Transport / Native Client Transport** | Default server accepts UDP and WebSocket on the same port. Native clients default to UDP. |
-| **Listen Address** | Interface the server binds to. The default is all IPv4 interfaces. |
-| **Advanced Transport** | UDP and WebSocket idle timeouts in milliseconds. Zero disables idle disconnect for that transport. Configure before starting. |
-| **Boundary Margin** | Local boundary policy margin; not a gameplay authority test |
+| **AtlasNet Transport → Address / Port** | Client destination; defaults `127.0.0.1:7777` |
+| **Shard Inbox Budget (ms)** | Soft time limit for draining the Linux shard inbox per frame. Tick rate is configured separately. |
+| **Connection Approval** | When enabled, assign `NetworkManager.ConnectionApproval` before starting the session to decide whether to admit a player or spectator. |
+| **Editor Loopback** | Run a single in-process host in Play Mode |
+| **Backend Override** | Optional custom provider. When empty with Loopback off, the manager selects the AtlasNet adapter. |
 | **Prefab Settings → Default Player Prefab** | Optional automatically spawned player |
 | **Network Prefabs Lists** | Reusable `.asset` registrations for spawnable prefabs |
 
@@ -74,9 +74,11 @@ In Play Mode, the Inspector shows role, tick, tracked entity IDs, local replicas
 | Server-authoritative movement, owner root yaw | `Server` | `Owner` |
 | Dynamic Rigidbody root | `Server` | `Server` |
 
-Enable **Position** and **Rotation** only for channels this component should synchronize. These are whole position/rotation channels, not NGO's complete per-axis/scale configuration surface.
+Enable **Position** and **Rotation** only for channels this component should synchronize. Under **Axis to Synchronize**, select X, Y and Z separately for each channel. **Scale** is optional and off by default. It synchronizes local scale, so parent scale must match across copies.
 
-**Interpolate Remote Copies** buffers and smooths received transform channels on clients. Locally owner-written channels are not corrected by those received server updates. Received server-written position can still be interpolated for the owning client; that is not client-side prediction.
+Under **Delivery**, set **Send Interval (Ticks)** and choose whether to use compact deltas, quaternion compression or half precision. Check precision at the largest coordinates in your world.
+
+**Interpolate** buffers and smooths received transform channels on clients. Locally owner-written channels are not corrected by those received server updates. Enable **Interpolate Owner** to smooth server-written position for the owning client. This adds buffering without predicting movement.
 
 For a physics player, keep owner-written look on a separate visual/aim pivot. Do not make the Rigidbody root owner-rotated while also configuring it for server-authored physics.
 
@@ -84,9 +86,11 @@ For a physics player, keep owner-written look on a separate visual/aim pivot. Do
 
 | Component | When to add it |
 | --- | --- |
+| `NetworkDiagnostics` | Inspect round-trip time, throughput and replica count on the manager |
+| `NetworkSimulator` | Exercise the native client receive path with simulated network conditions on the manager |
 | `NetworkRigidbody` | Server-simulated dynamic 3D physics; requires root `Rigidbody` and server/server `NetworkTransform` |
 | `NetworkAnimator` | Replicate one Animator's parameters/states; use its `SetTrigger` for trigger events |
-| `NetworkInterestSource` | Give an owned player a local-worker interest radius and exit padding |
+| `NetworkInterestSource` | Provide a radius and exit padding for backends that consume this component |
 | `LocalDebugView` | Optional sample visualization, not a registered network prefab |
 
 Only enable the owning player's camera, audio listener, input, and HUD. Remote visuals must use ordinary world depth testing; networking will not fix a first-person overlay shader that draws other players through walls.

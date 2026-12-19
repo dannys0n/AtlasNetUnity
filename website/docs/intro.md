@@ -1,7 +1,7 @@
 ---
 slug: /
 title: AtlasNet Unity
-description: Install AtlasNet Unity, build networked gameplay, and explore local multi-worker authority and handoff.
+description: Install AtlasNet Unity, build networked gameplay, and deploy a shared world with AtlasNet shards.
 hide_table_of_contents: true
 ---
 
@@ -9,14 +9,14 @@ hide_table_of_contents: true
 
 <p className="atlas-lead">Build gameplay with familiar objects, replicated values, and RPCs. Let the framework route those objects to their current simulation worker.</p>
 
-AtlasNet Unity is an experimental Unity Package Manager package. Its current **local backend** lets Unity instances act as clients or workers in one shared development world. It is a development implementation, not the production AtlasNet C++ integration.
+AtlasNet Unity is an experimental Unity Package Manager package. Use **Editor Loopback** for single-process iteration, then connect separate clients to the AtlasNet backend to test interest and shard handoffs.
 
 <div className="atlas-cards">
   <div className="atlas-card">
 
 ### Start with a working scene
 
-[Install the package](./getting-started/installation.md), import the optional sample, then [start a local session](./getting-started/first-session.md).
+[Install the package](./getting-started/installation.md), then [start a local session](./getting-started/first-session.md).
 
   </div>
   <div className="atlas-card">
@@ -79,8 +79,8 @@ Attach this behaviour beside a `NetworkObject` on a registered, spawned prefab. 
 
 ## Current scope
 
-The Git package is version **0.2.0**. The repository project uses Unity **6000.6.2f1**. The package declares Unity **6000.0** as its minimum.
+The Git package is version **0.5.0-pre.3**. The repository project uses Unity **6000.6.2f1**. The package declares Unity **6000.0** as its minimum.
 
-The default development server accepts native UDP and browser WebSocket clients in the same world. The framework includes replicated transforms and animation, RPCs, network variables, spatial interest, and local worker handoffs. [Client prediction](./guides/prediction.md) supports a built-in character controller and custom motors. Its API is provisional.
+The [Native Soccer deployment](./deployment/native-soccer.md) accepts native UDP and browser WebSocket clients in the same world. The framework includes replicated transforms and animation, RPCs, network variables, spatial interest, and shard handoffs. [Client prediction](./guides/prediction.md) supports a built-in character controller and custom motors. Its API is provisional.
 
 See [troubleshooting and limits](./troubleshooting.md#what-this-prototype-does-not-promise) and the [M2 presentation](https://dannys0n.github.io/AtlasNetUnity/m2/).

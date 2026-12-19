@@ -25,12 +25,11 @@ Unity imports the runtime, editor inspectors, and RPC code generator as a packag
 
 Unity can also install from a local `Packages/com.atlasnet.unity/package.json` checkout when you are developing the framework itself.
 
-## Import samples
+## Import optional samples
 
-In Package Manager, select **AtlasNet Unity → Samples**. Import **00 Shared** first, then **01 Client Authority**. For predicted movement, import **09 Client Prediction** in a URP project. For **Native Soccer**, import **00 Shared**, install URP and Unity UI, and import TMP Essential Resources. Open **NativeSoccer** and connect to an AtlasNet backend running the matching scene and prefab list.
+In Package Manager, select **AtlasNet Unity → Samples**. Import **00 Shared** first, then **01 Client Authority** or another example. Unity copies each import into `Assets/Samples/AtlasNet Unity/<package version>/`. Keep local edits separate when upgrading. The milestone presentations and shooter assets are excluded.
 
-Unity copies samples under `Assets/Samples/AtlasNet Unity/<package version>/`. An existing imported copy stays on disk when you update the package. Reimport to get updated sample files and preserve any local edits first.
-
+Use a URP project for Client Prediction and Native Soccer. For Native Soccer, also import TMP Essential Resources. Open **NativeSoccer** and connect to an AtlasNet backend running the matching scene and prefab list.
 
 ## Configure input for the sample
 
@@ -40,8 +39,4 @@ In **Project Settings → Input Manager**, check that `Horizontal`, `Vertical`, 
 
 This is a sample requirement, not a restriction on your game: AtlasNet does not prescribe an input package.
 
-## Choose your test instances
-
-Install Unity's **Multiplayer Play Mode** package if you want several editor players. The current repository demo uses `3.0.0`; select a version compatible with your installed editor. Separate standalone builds are another option.
-
-Continue with [your first local session](./first-session.md). Do not start multiple listening servers on port `7777`; additional servers must **join as workers**.
+Continue with [your first local session](./first-session.md) or choose from the [sample scenes](./samples.md).

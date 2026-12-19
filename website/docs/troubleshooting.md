@@ -20,15 +20,15 @@ The sample uses legacy `UnityEngine.Input`. Enable Input Manager or Both under A
 
 ## Clients spawn outside the map
 
-Inspect the launcher's `PlayerSpawnPosition` callback. **Partition Center** controls worker partitioning and **Debug View Extent** only crops the debug view. Copying networking into a differently sized shooter map does not automatically adapt spawn points or world bounds. Keep spawn points inside valid geometry; changing an interest radius will not repair a bad spawn position.
+Inspect the launcher's `PlayerSpawnPosition` callback. Copying networking into a differently sized shooter map does not automatically adapt spawn points or world bounds. Keep spawn points inside valid geometry; changing an interest radius will not repair a bad spawn position.
 
 ## Joining waits until a window is focused
 
 Check `Application.runInBackground` and editor/player background behavior. The sample launcher enables it. A paused Unity update loop can delay both transport processing and ticks. This is distinct from network latency.
 
-## The second server cannot start
+## A separate client cannot join Editor Loopback
 
-Only the first instance should listen as the world coordinator. Use **Join as Worker** in another server instance, with the same address and port. Two independent `StartServer` calls on the same endpoint collide rather than forming one world.
+Use an [AtlasNet deployment](./deployment/native-soccer.md) for separate clients. Windows clients use the native ingress address and port. Web clients use the published HTTPS join link and WebSocket endpoint.
 
 ## Server movement or yaw fights the owner
 
@@ -56,15 +56,14 @@ Use matching package revisions, prefab registrations, behaviour order, and varia
 
 Separate directory tracking, packet routing, resident replicas, and permission to simulate. On the coordinator, a tracked identity does not mean a visible Unity copy. On a worker, an interested ghost does not grant authority. Use `SpawnedCount`, `GhostCount`, and the entity's `HasAuthority` together; global logs alone cannot establish hidden authorship.
 
-A client can receive all entities on its current authoring worker even outside its cross-worker radius. This is the current intentional policy, not necessarily a filtering bug. See [interest](./guides/interest-handoffs.md).
+Check the deployed backend's [interest policy](./guides/interest-handoffs.md) when replica counts differ from your expectations.
 
 ## What this prototype does not promise
 
 - A stable prediction API, general physics rollback, rewind, or lag compensation. See [client prediction](./guides/prediction.md) for the supported character workflow.
-- Real AtlasNet C++ integration, ingress retargeting, or production worker links.
 - Seamless reconnect, session resumption, worker crash recovery, persistence, or durable identities.
 - Shared/distributed PhysX, deterministic cross-worker contacts, or automatic force/collision replication.
 - Automatic NGO-style in-scene network object discovery, arbitrary payload/collection serialization, or drop-in NGO compatibility.
 - Production authentication/anti-cheat, version migration, or a measured maximum entity capacity.
 
-Local handoff, interest, and ghost APIs exist to exercise the framework's semantics. A successful localhost demonstration is not proof of correctness under production failures or at MMO scale.
+Use a multi-shard deployment to verify your game's behavior under handoff, disconnection, and load.

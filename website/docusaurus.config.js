@@ -48,7 +48,7 @@ const config = {
           {label: 'Shooter demo', href: 'https://github.com/dannys0n/AtlasNet-Unity-ShooterDemo'},
         ]},
       ],
-      copyright: 'AtlasNet Unity · Experimental local-backend documentation',
+      copyright: 'AtlasNet Unity · Unity networking documentation',
     },
     prism: {theme: themes.github, darkTheme: themes.dracula, additionalLanguages: ['csharp', 'powershell']},
     tableOfContents: {minHeadingLevel: 2, maxHeadingLevel: 3},

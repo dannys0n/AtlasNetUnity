@@ -44,7 +44,7 @@ Configure writers independently through `NetworkTransform` and `NetworkVariable`
 | `PrefabId` | Which registered prefab to instantiate | Asset identity; generated in the editor |
 | `EntityId` | Which runtime network entity this is | Stable while that entity exists, including across handoffs |
 | `OwnerSession` | Controlling client session | Separate from worker assignment and transport connection |
-| `SimulationWorker` | Current local-backend simulation assignment | May change during handoff |
+| `SimulationWorker` | Current simulation assignment | May change during handoff |
 | `AuthorityEpoch` | Version of that assignment | Advances on committed handoff |
 
 An `EntityId` is not a persistent account/database ID. Despawning and later spawning a similar object creates a new entity. Unknown IDs can appear as interest changes; a worker is not expected to have seen every entity before.
@@ -64,10 +64,10 @@ public override void OnSimulationAuthorityChanged()
 }
 ```
 
-Treat this callback as an opportunity to re-evaluate authority. Do not use the number of callbacks as a count of committed handoffs; the local implementation can also notify during handoff transitions.
+Treat this callback as an opportunity to re-evaluate authority. Do not use the number of callbacks as a count of committed handoffs; the callback can also run during handoff transitions.
 
 ## A ghost is a local replica
 
 A worker ghost gives local server logic a view of an interested entity authored elsewhere. It can render and consume received state, but should not author that entity's state. Cross-entity effects must route to the target's authority rather than directly mutating a ghost.
 
-Ghosts are not whole neighboring worlds. The first server's global directory also does not mean it should have a live Unity copy of every entity. See [interest and handoff](../guides/interest-handoffs.md) for the local residency model.
+A local replica set can contain a subset of the world. See [interest and handoff](../guides/interest-handoffs.md) for how to inspect residency.
