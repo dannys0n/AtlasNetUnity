@@ -116,7 +116,47 @@ public static class AtlasNetSessionChecks
         Require(disconnects==1,"Missing disconnect");
         m.StartHost();
         Require(m.LocalPlayer && m.SpawnedCount==1,"Reconnect");
+        var snapshot = m.CaptureReplicaSnapshot(m.LocalPlayer.EntityId,default);
         m.Shutdown();
+        so.Update();
+        so.FindProperty("editorLoopback").boolValue=false;
+        so.ApplyModifiedPropertiesWithoutUndo();
+        m.ValidateRegistry();
+        var adapter=(NativeShardBackend)typeof(NetworkManager).GetProperty("Backend",internalMethod).GetValue(m);
+        var clientField=typeof(NativeShardBackend).GetField("client",internalMethod);
+        clientField.SetValue(adapter,Activator.CreateInstance(clientField.FieldType,true));
+        void Packet(uint signal, Action<NetWriter> fill){
+            using var data=new NetWriter();
+            fill(data);
+            using var frame=new NetWriter();
+            frame.Write(signal);
+            frame.Write(1u);
+            frame.WriteBytes(data.ToArray());
+            var packet=NativeShardBackend.EncodeClientPacket(7,1,frame.ToArray());
+            typeof(NativeShardBackend).GetMethod("ReceiveClientSignal",internalMethod).Invoke(adapter,new object[]{packet,false,0,-1,false});
+        }
+        Packet(NativeShardBackend.SessionSignal,w=>{w.Write(11ul);w.Write((byte)0);w.Write(111ul);w.Write((byte)0);w.WriteRaw(body.ToArray());});
+        Require(m.IsConnectedClient,"Native admission");
+        void Header(NetWriter w){w.Write(123ul);w.Write(2ul);w.Write(1u);}
+        void SpawnRemote()=>Packet(NativeShardBackend.SnapshotSignal,w=>{
+             Header(w); w.Write(prefab.PrefabId);w.Write(12ul);w.Write(Vector3.zero);w.Write(Quaternion.identity);w.WriteBytes(snapshot);w.Write(3u);});
+        SpawnRemote();
+        Require(m.SpawnedCount==1,"Native snapshot");
+        Packet(NativeShardBackend.TransformSignal,w=>{
+             Header(w); w.Write((byte)0);
+             var tr=m.GetPlayerObject(new SessionId(12)).GetComponent<NetworkTransform>();
+             tr.UseHalfFloatPrecision=true;
+             codec.GetMethod("Write",methods).Invoke(null,new object[]{w,tr,(byte)9,Vector3.one*4,Quaternion.identity,Vector3.one});
+             w.Write(4u);});
+        Require(m.GetPlayerObject(new SessionId(12)).transform.position==Vector3.one*4,"Remote teleport");
+        Packet(0x41550C,w=>{w.Write(123ul);w.Write(false);});
+        SpawnRemote();
+        Require(m.SpawnedCount==0,"Hidden replica");
+        Packet(0x41550C,w=>{w.Write(123ul);w.Write(true);});
+        SpawnRemote();
+        Require(m.SpawnedCount==1,"Visible replica");
+        m.Shutdown();
+        Debug.Log("ATLASNET_NATIVE_SIGNAL_OK");
         Require(!m.IsRunning && m.SpawnedCount==0,"Shutdown");
     }
 }
