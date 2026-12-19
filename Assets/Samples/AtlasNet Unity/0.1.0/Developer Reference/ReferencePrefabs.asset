@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9c162503b3eb4a6aa3bc74763b22a024, type: 3}
+  m_Name: ReferencePrefabs
+  m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkPrefabsList
+  prefabs:
+  - {fileID: 5590449041963318540, guid: 39cbac95a09cf734ab8fbbf4c84fe3d2, type: 3}
+  - {fileID: 3381351048889421249, guid: b3012513718ce274ab2b362d44346eeb, type: 3}
+  - {fileID: 5163603454678642588, guid: 80d490ef11af7f84fa0a6821eb6acec5, type: 3}
+  - {fileID: 8252925384536559593, guid: 1291ca2397a69c5438a967816feabfff, type: 3}
+  - {fileID: 9033331425349919754, guid: 1229044e773ec084989111f73defbad0, type: 3}
+  - {fileID: 2185585172082730574, guid: f49c1a8a4c87f7f43abf7efeffafeac9, type: 3}

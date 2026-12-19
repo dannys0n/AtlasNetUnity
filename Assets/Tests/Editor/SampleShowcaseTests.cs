@@ -10,6 +10,35 @@ namespace AtlasNetDemo.Tests
 {
     public sealed class SampleShowcaseTests
     {
+        [Test]
+        public void ReferenceIsInactiveAndSelfContained()
+        {
+            const string root = "Assets/Samples/AtlasNet Unity/0.1.0/Developer Reference/";
+            const string path = root + "Scenes/DeveloperReference.unity";
+            Assert.IsEmpty(AssetDatabase.GetDependencies(path, true)
+                .Where(p => p.StartsWith("Assets/") && !p.StartsWith(root)));
+            var scene = SceneManager.GetSceneByPath(path);
+            bool opened = !scene.isLoaded;
+            if (opened) scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            try
+            {
+                var archive = scene.GetRootGameObjects().Single();
+                Assert.IsFalse(archive.activeSelf);
+                var manager = archive.GetComponentInChildren<NetworkManager>(true);
+                Assert.IsNotNull(manager);
+                manager.ValidateRegistry();
+                foreach (var child in archive.GetComponentsInChildren<Transform>(true))
+                    Assert.Zero(GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(child.gameObject), child.name);
+                foreach (var component in typeof(NetworkObject).Assembly.GetExportedTypes()
+                    .Where(t => !t.IsAbstract && typeof(MonoBehaviour).IsAssignableFrom(t)))
+                    Assert.IsNotNull(archive.GetComponentInChildren(component, true), component.Name);
+            }
+            finally
+            {
+                if (opened) EditorSceneManager.CloseScene(scene, true);
+            }
+        }
+
         [TestCase("Starter Kit", "StarterKit")]
         [TestCase("Client Prediction", "ClientPrediction")]
         [TestCase("Native Soccer", "NativeSoccer")]
