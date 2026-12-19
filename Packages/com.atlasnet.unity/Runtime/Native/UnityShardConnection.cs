@@ -18,7 +18,8 @@ internal sealed class UnityShardConnection : IDisposable
     private readonly Thread reader;
     private readonly ConcurrentQueue<JObject> inbox = new();
     private Exception failure;
-    private int waiting;
+    private readonly SemaphoreSlim inboxSlots = new(MaxQueuedFrames, MaxQueuedFrames);
+    private readonly CancellationTokenSource shutdown = new();
     private int disposed;
 
     public UnityShardConnection(string path)
@@ -50,7 +51,7 @@ internal sealed class UnityShardConnection : IDisposable
         var error = Volatile.Read(ref failure);
         if (error != null) throw new IOException("AtlasNet shard IPC failed.", error);
         if (!inbox.TryDequeue(out message)) return false;
-        Interlocked.Decrement(ref waiting);
+        inboxSlots.Release();
         return true;
     }
 
@@ -72,10 +73,9 @@ internal sealed class UnityShardConnection : IDisposable
                         throw new InvalidDataException("AtlasNet shard frame exceeds 1 MiB.");
                     frame.Write(buffer, start, length);
                     if (end < 0) break;
-                    var message = JObject.Parse(Utf8.GetString(frame.GetBuffer(), 0, (int)frame.Length));
-                    if (Interlocked.Increment(ref waiting) > MaxQueuedFrames)
-                        throw new InvalidDataException("AtlasNet shard IPC inbox is full.");
-                    inbox.Enqueue(message);
+                    // Let the socket apply backpressure while the simulation catches up.
+                    inboxSlots.Wait(shutdown.Token);
+                    inbox.Enqueue(JObject.Parse(Utf8.GetString(frame.GetBuffer(), 0, (int)frame.Length)));
                     frame.SetLength(0);
                     start = end + 1;
                 }
@@ -92,6 +92,12 @@ internal sealed class UnityShardConnection : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        shutdown.Cancel();
+        try { socket.Shutdown(SocketShutdown.Both); }
+        catch (SocketException) { } // Worker may already have closed the socket.
         stream.Dispose();
+        reader.Join();
+        inboxSlots.Dispose();
+        shutdown.Dispose();
     }
 }

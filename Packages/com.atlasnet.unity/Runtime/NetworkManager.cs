@@ -156,6 +156,13 @@ namespace AtlasNet
         public long BytesSentLastTick => Backend.BytesSentLastTick;
         public long AllocatedBytesLastTick => Backend.AllocatedBytesLastTick;
         public double LastTickMilliseconds => Backend.LastTickMilliseconds;
+        [SerializeField, Range(0.5f, 16f), Tooltip("Soft budget in milliseconds per frame for shard IPC. Does not change the simulation tick rate.")]
+        private float shardInboxBudgetMs = 4f;
+        public float ShardInboxBudgetMs
+        {
+            get => Mathf.Clamp(shardInboxBudgetMs, 0.5f, 16f);
+            set => shardInboxBudgetMs = Mathf.Clamp(value, 0.5f, 16f);
+        }
         public int TickRate => tickRate;
         internal float TickInterpolation => Backend is IWorldBackendTelemetry telemetry ? Mathf.Clamp01(telemetry.TickInterpolation) : 1f;
         public NetworkObject PlayerPrefab => playerPrefab;

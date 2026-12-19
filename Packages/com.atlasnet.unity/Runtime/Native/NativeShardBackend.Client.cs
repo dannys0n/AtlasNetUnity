@@ -67,10 +67,11 @@ public partial class NativeShardBackend
                             throw new IOException("AtlasNet command send failed.");
                         Interlocked.Add(ref BytesSent, packet.Length);
                     }
+                    // Never dequeue a native packet that cannot fit. Continue draining commands during scene loads.
+                    if (Incoming.Count >= 512) { Thread.Sleep(2); continue; }
                     var result = NativeClient.anu_receive(handle, buffer, (uint)buffer.Length, out uint size);
                     if (result == NativeClient.Result.Empty) { Thread.Sleep(2); continue; }
                     if (result != NativeClient.Result.Ok) throw new IOException("AtlasNet ingress receive failed.");
-                    if (Incoming.Count >= 512) throw new IOException("AtlasNet client receive queue is full.");
                     Incoming.Enqueue(new ReadOnlySpan<byte>(buffer, 0, (int)size).ToArray());
                 }
             }

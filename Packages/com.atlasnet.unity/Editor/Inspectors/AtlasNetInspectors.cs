@@ -63,6 +63,7 @@ namespace AtlasNet.Editor
             using (new EditorGUI.DisabledScope(running))
             {
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("tickRate"), new GUIContent("Tick Rate"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("shardInboxBudgetMs"), new GUIContent("Shard Inbox Budget (ms)", "Soft per-frame limit on the Linux shard, independent of Tick Rate."));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("runInBackground"));
                 if (targets.Length == 1 && !((NetworkManager)target).NetworkTransport)
                 {

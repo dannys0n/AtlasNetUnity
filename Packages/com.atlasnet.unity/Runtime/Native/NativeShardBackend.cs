@@ -132,8 +132,13 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         try
         {
             if (IsClient) { PollClient(deltaTime); return; }
-            for (int i = 0; i < 64 && IsRunning && connection.TryReceive(out var request); i++)
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            long budget = (long)(System.Diagnostics.Stopwatch.Frequency * (manager.ShardInboxBudgetMs / 1000d));
+            while (IsRunning && connection.TryReceive(out var request))
+            {
                 Handle(request);
+                if (System.Diagnostics.Stopwatch.GetTimestamp() - start >= budget) break;
+            }
             if (!IsRunning) return;
 
             float interval = 1f / manager.TickRate;
