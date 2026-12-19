@@ -33,7 +33,7 @@ namespace AtlasNet
         public bool IsSpawned => Manager != null;
         public bool IsOwner => IsSpawned && Manager.IsClient && OwnerSession == Manager.LocalSession;
         public bool IsPlayerObject => IsSpawned && OwnerSession.Value != 0 && Manager.PlayerPrefab &&
-            Manager.PlayerPrefab.PrefabId == PrefabId;
+            Manager.PlayerPrefab.prefabId == prefabId && !string.IsNullOrEmpty(prefabId);
         public bool IsLocalPlayer => IsPlayerObject && IsOwner;
 
         public NetworkObject SpawnAsPlayerObject(SessionId owner, NetworkManager manager = null)

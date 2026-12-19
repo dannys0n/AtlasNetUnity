@@ -98,7 +98,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
     public Func<SessionId, Vector3> PlayerSpawnPosition { get; set; }
 
     public event Action<SessionId> SessionJoined;
-    public event Action<SessionId> SessionLeft { add { } remove { } }
+    public event Action<SessionId> SessionLeft;
     public event Action ServerStarted;
     public event Action<bool, bool> Stopped;
 
@@ -259,7 +259,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         reply["ok"] = type switch
         {
             "spawn" => SpawnPlayer(request),
-            "despawn" => TryDespawn(new EntityId(request.Value<ulong>("entity"))),
+            "despawn" => RemoveFromWorld(new EntityId(request.Value<ulong>("entity"))),
             "shutdown" => quitting = true,
             _ => migration.Handle(request, reply)
         };
@@ -329,6 +329,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
     {
         if (!IsRunning) return;
         bool wasServer = IsServer;
+        var session = LocalSession;
         connection?.Dispose();
         StopClient();
         connection = null;
@@ -338,7 +339,19 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         awaitingFirstClientCommand.Clear();
         OnStopped();
         frozen.Clear();
+        if (!wasServer && session.Value != 0) SessionLeft?.Invoke(session);
         Stopped?.Invoke(wasServer, !wasServer);
+    }
+
+    // The module uses despawn for removal and a different path for migration.
+    private bool RemoveFromWorld(EntityId id)
+    {
+        if (!manager.TryGet(id, out var replica)) return true;
+        var owner = replica.OwnerSession;
+        bool player = replica.IsPlayerObject;
+        if (!TryDespawn(id)) return false;
+        if (player) SessionLeft?.Invoke(owner);
+        return true;
     }
 
     public bool TryDespawn(EntityId id)
