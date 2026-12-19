@@ -34,6 +34,8 @@ public partial class NativeShardBackend
     private uint pendingPingId;
     private double pingSentAt;
     private double nextPingAt;
+    private double lastIncomingAt;
+    private int connectTimeout, idleTimeout;
     private float roundTripMilliseconds = -1;
 
     private sealed partial class ClientConnection
@@ -102,6 +104,11 @@ public partial class NativeShardBackend
     {
         if (IsRunning) throw new InvalidOperationException("An AtlasNet session is already running.");
         ValidateRegistry();
+        manager.ResetConnectionDiagnostics();
+        var settings = manager.NetworkTransport;
+        connectTimeout = settings ? settings.ConnectTimeout : 30;
+        idleTimeout = settings ? settings.DisconnectTimeout : 30;
+        lastIncomingAt = Time.realtimeSinceStartupAsDouble;
         var transport = new ClientConnection();
         byte[] admission = manager.ConnectionData ?? Array.Empty<byte>();
 
@@ -109,7 +116,7 @@ public partial class NativeShardBackend
         accumulated = 0;
         nextCommand = 0;
 #if UNITY_WEBGL && !UNITY_EDITOR
-        transport.OpenWebSocket(manager.Address, manager.Port, admission);
+        transport.OpenWebSocket(manager.Address, manager.Port, admission, connectTimeout);
 #else
         string endpoint = $"{manager.Address}:{manager.Port}";
         new Thread(() => transport.Run(endpoint, admission)) { IsBackground = true, Name = "AtlasNet native client" }.Start();
@@ -185,6 +192,10 @@ public partial class NativeShardBackend
 #endif
 
         double now = Time.realtimeSinceStartupAsDouble;
+        bool joining = LocalSession.Value == 0;
+        int timeout = joining ? connectTimeout : idleTimeout;
+        if (timeout > 0 && now - lastIncomingAt >= timeout)
+            throw new TimeoutException(joining ? "AtlasNet session timed out before approval." : "AtlasNet stopped receiving server packets.");
         UpdateDebugRegions(now);
         SamplePing(now);
         if (remoteContactSupported && now >= nextBallContactProbe)
@@ -315,6 +326,7 @@ public partial class NativeShardBackend
         reader.ReadUInt();
         if (reader.ReadUInt() != length - HeaderSize)
             throw new IOException("Invalid AtlasNet packet size.");
+        lastIncomingAt = Time.realtimeSinceStartupAsDouble;
         if (instruction != 7) return;
         uint signal = reader.ReadUInt();
         uint instance = reader.ReadUInt();
@@ -375,9 +387,16 @@ public partial class NativeShardBackend
         }
         if (signal == SessionSignal)
         {
-            if (LocalSession.Value != 0) return;
-            LocalSession = reader.ReadSessionId();
+            var session = reader.ReadSessionId();
             byte capabilities = reader.HasRemaining ? reader.ReadByte() : (byte)0;
+            if (reader.Remaining >= 9)
+            {
+                reader.ReadEntityId();
+                reader.ReadByte();
+            }
+            manager.ReadSessionSettings(reader);
+            if (LocalSession.Value != 0) return;
+            LocalSession = session;
             scaleInterestSupported = (capabilities & SessionSupportsScaleInterest) != 0;
             pingSupported = (capabilities & SessionSupportsPing) != 0;
             remoteContactSupported = (capabilities & SessionSupportsRemoteContact) != 0;

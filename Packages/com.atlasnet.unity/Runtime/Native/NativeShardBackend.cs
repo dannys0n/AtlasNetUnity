@@ -280,6 +280,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         if (manager.TryGet(id, out var existing)) return existing.OwnerSession == owner;
         foreach (var player in manager.SpawnedObjects)
             if (player.OwnerSession == owner) return false;
+        if (!manager.Approve(owner, admission)) return false;
         var position = (JArray)request["position"];
         var placement = new Vector3(position[0].Value<float>(), position[2].Value<float>(), position[1].Value<float>());
         var spawn = spectator ? placement : PlayerSpawnPosition?.Invoke(owner) ?? placement;
@@ -540,6 +541,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
                 (scaleInterestEnabled && !IsObserver(obj) ? SessionSupportsScaleInterest : 0)));
             admission.Write(obj.EntityId);
             admission.Write(GetAdmissionTeam(obj));
+            manager.WriteSessionSettings(admission);
             Publish(obj, SessionSignal, admission, obj.OwnerSession);
         }
         if (IsObserver(obj)) return;

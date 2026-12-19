@@ -59,6 +59,8 @@ namespace AtlasNet
             if (IsRunning) throw new InvalidOperationException("NetworkManager is already running.");
             ValidateRegistry();
             runtime.ResetConnectionDiagnostics();
+            if (!runtime.Approve(new SessionId(1), runtime.ConnectionData ?? Array.Empty<byte>()))
+                throw new InvalidOperationException("Loopback connection was not approved.");
             elapsed = 0;
             Tick = 0;
             IsRunning = true;

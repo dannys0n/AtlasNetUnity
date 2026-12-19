@@ -307,6 +307,7 @@ namespace AtlasNet
             if (playerPrefab != null &&
                 (!prefabRegistry.TryGetValue(playerPrefab.PrefabId, out var registeredPlayer) || registeredPlayer != playerPrefab))
                 throw new InvalidOperationException($"AtlasNet Player Prefab '{playerPrefab.name}' must be registered in a Network Prefabs List assigned to NetworkManager");
+            FingerprintRegistry();
         }
 
         // Native adapters deliver lifecycle notifications on Unity's main thread.

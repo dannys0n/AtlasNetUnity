@@ -49,6 +49,9 @@ namespace AtlasNet.Editor
                         Undo.AddComponent<AtlasNetTransport>(((NetworkManager)target).gameObject);
                 }
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("editorLoopback"), new GUIContent("Editor Loopback", "Run one in-process host without backend services. Editor only."));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("protocolVersion"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("connectionApproval"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("forceSamePrefabs"));
                 var provider = serializedObject.FindProperty("backendProvider");
                 EditorGUILayout.PropertyField(provider, new GUIContent("Backend Override", "Leave empty to use AtlasNet unless Editor Loopback is enabled."));
                 EditorGUILayout.HelpBox("Set the client endpoint on AtlasNet Transport. The deployment starts shard workers and configures listeners. Editor Loopback only affects Play Mode.", MessageType.None);
