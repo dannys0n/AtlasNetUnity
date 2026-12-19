@@ -60,3 +60,22 @@ The IL post-processor currently supports instance `void` RPC methods on non-gene
 Import **00 Shared** and **Native Soccer** in Unity Package Manager, then open the AtlasNet Deployment window. The package supplies Soccer build-profile templates, Docker recipes, and Terraform configuration. On the first Terraform action the window copies missing configuration files into the project's `.atlasnet-deployment/terraform` directory. Existing local configuration and state stay in place.
 
 Install the Unity build modules you need, AWS CLI, Terraform, kubectl, and Docker. Sign in with an AWS CLI profile and select the directory containing the AtlasNet Linux x64 runtime binaries. Build the Linux server, optionally build the Web client, then follow the deployment window through validation, cluster creation, and deployment. The native server binaries and AWS credentials are supplied separately.
+
+## Choosing a transform setup
+
+Use one writer per channel. The default split lets the server move a character while its owner turns to aim. For a server-driven object, set both writers to Server. Scale is local and disabled by default.
+
+- Select X, Y and Z under each channel. Disabled axes keep their local values on the receiving object. Use matching prefab settings across peers.
+- Thresholds control when changes trigger updates. Axis selection does not compress the packet. Partial rotation uses Euler angles, so keep all axes enabled for tumbling objects.
+- Interpolate Owner smooths received server movement on the controlling client. It does not predict input.
+
+## Writing a predicted motor
+
+Start with the Client Prediction sample and open PredictedDashController. For custom callbacks, derive from `AttributedPredictedBehaviour<TInput, TState>`. Both types must be unmanaged and implement `IPredictionData`.
+
+1. Override `ReadInput()` to sample controls.
+2. Mark one instance method `[Replicate] void Move(TInput input, float deltaTime)`. Use the supplied step for simulation, including replay.
+3. Override `CaptureReconcileState()` to capture all state that affects future movement.
+4. Mark one instance method `[Reconcile] void Restore(TState state)` to restore that state before replay.
+
+AtlasNet schedules the callbacks on its prediction timeline. Avoid sending RPCs or playing one-shot effects inside replayable movement. Existing `PredictedBehaviour<TInput, TState>` overrides still work. Use one approach per motor and avoid adding NetworkTransform to the same target.
