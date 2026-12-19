@@ -25,14 +25,14 @@ namespace AtlasNet
         }
         public bool HasPending(double time) =>
             count > 0 && samples[(first + count - 1) % samples.Length].Time > time;
-        public T Evaluate(double time)
+        public T Evaluate(double time, Func<T, T, float, T> blend = null)
         {
             while (count > 1 && samples[(first + 1) % samples.Length].Time <= time)
             { first = (first + 1) % samples.Length; count--; }
             var from = samples[first];
             if (count < 2 || time <= from.Time) return from.Value;
             var to = samples[(first + 1) % samples.Length];
-            return lerp(from.Value, to.Value, (float)((time - from.Time) / (to.Time - from.Time)));
+            return (blend ?? lerp)(from.Value, to.Value, (float)((time - from.Time) / (to.Time - from.Time)));
         }
     }
 }

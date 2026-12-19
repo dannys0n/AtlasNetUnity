@@ -27,9 +27,14 @@ namespace AtlasNet.Native
         public static bool TryReadTransformTick(ReadOnlySpan<byte> payload, out uint? tick)
         {
             tick = null;
-            const int frameSize = 1 + 3 * sizeof(float) + 4 * sizeof(float);
-            if (payload.Length < frameSize || (payload[0] & ~7) != 0) return false;
-            int size = frameSize + ((payload[0] & 4) != 0 ? 3 * sizeof(float) : 0);
+            if (payload.IsEmpty || (payload[0] & 128) != 0 || (payload[0] & 7) == 0) return false;
+            byte flags = payload[0];
+            bool compact = (flags & 16) != 0;
+            int vectorSize = (flags & 32) != 0 ? 6 : 12;
+            int rotationSize = (flags & 64) != 0 ? 8 : 16;
+            int size = 1 + (!compact || (flags & 1) != 0 ? vectorSize : 0)
+                + (!compact || (flags & 2) != 0 ? rotationSize : 0)
+                + ((flags & 4) != 0 ? vectorSize : 0);
             if (payload.Length < size) return false;
             tick = ReadOptionalTick(payload.Slice(size));
             return true;

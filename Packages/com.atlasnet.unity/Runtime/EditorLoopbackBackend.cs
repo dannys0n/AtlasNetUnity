@@ -59,6 +59,8 @@ namespace AtlasNet
             if (IsRunning) throw new InvalidOperationException("NetworkManager is already running.");
             ValidateRegistry();
             runtime.ResetConnectionDiagnostics();
+            if (!runtime.Approve(new SessionId(1), runtime.ConnectionData ?? Array.Empty<byte>()))
+                throw new InvalidOperationException("Loopback connection was not approved.");
             elapsed = 0;
             Tick = 0;
             IsRunning = true;
@@ -68,8 +70,7 @@ namespace AtlasNet
                 if (!IsRunning) return;
                 var prefab = runtime.PlayerPrefab;
                 if (prefab != null)
-                    Spawn(prefab, PlayerSpawnPosition?.Invoke(LocalSession) ?? prefab.transform.position,
-                        prefab.transform.rotation, LocalSession);
+                    prefab.SpawnAsPlayerObject(LocalSession, runtime);
                 if (IsRunning) SessionJoined?.Invoke(LocalSession);
             }
             catch

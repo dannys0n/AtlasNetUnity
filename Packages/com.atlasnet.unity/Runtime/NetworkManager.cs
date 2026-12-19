@@ -8,7 +8,7 @@ namespace AtlasNet
 
     /// <summary>Unity component and gameplay API. Backend routing is an internal implementation detail.</summary>
     [AddComponentMenu("AtlasNet/Network Manager")]
-    [DisallowMultipleComponent]
+    [DisallowMultipleComponent, RequireComponent(typeof(AtlasNetTransport))]
     public sealed partial class NetworkManager : MonoBehaviour
     {
         [SerializeField, InspectorName("Player Prefab")] internal NetworkObject playerPrefab;
@@ -42,7 +42,12 @@ namespace AtlasNet
         internal readonly Dictionary<EntityId, NetworkObject> Replicas = new Dictionary<EntityId, NetworkObject>();
         [SerializeField] private WorldBackendProvider backendProvider;
         [SerializeField] private bool editorLoopback;
-        public bool UsesEditorLoopback => editorLoopback;
+        public bool UsesEditorLoopback => Application.isEditor && editorLoopback;
+        [SerializeField] private bool runInBackground = true;
+        public bool RunInBackground => runInBackground;
+        public static NetworkManager Singleton { get; private set; }
+        private AtlasNetTransport transport;
+        public AtlasNetTransport NetworkTransport => transport ? transport : transport = GetComponent<AtlasNetTransport>();
         [SerializeField] internal NetworkTransportProvider transportProvider;
         [SerializeField] internal ServerTransport serverTransport=ServerTransport.UdpAndWebSocket;
         [SerializeField] internal ClientTransport clientTransport=ClientTransport.Udp;
@@ -75,14 +80,15 @@ namespace AtlasNet
         }
         public ServerTransport ServerConnection=>serverTransport;
         public ClientTransport ClientConnection=>clientTransport;
-        public string Address=>localAddress;
+        public string Address => NetworkTransport ? NetworkTransport.Address : localAddress;
         public string ListenAddress=>listenAddress;
-        public int Port=>port;
+        public int Port => NetworkTransport ? NetworkTransport.Port : port;
         // Configure before starting; serialized prefabs remain the normal workflow.
         public void ConfigureConnection(string address,int port,ClientTransport client=ClientTransport.Udp,ServerTransport server=ServerTransport.UdpAndWebSocket)
         {
             if(IsRunning)throw new InvalidOperationException("Stop networking before changing connection settings.");
             if(port<1||port>65535)throw new ArgumentOutOfRangeException(nameof(port));
+            if (NetworkTransport) NetworkTransport.SetConnectionData(address, (ushort)port);
             localAddress=address;this.port=port;clientTransport=client;serverTransport=server;
         }
         public void SetBackend(WorldBackendProvider provider)
@@ -96,11 +102,11 @@ namespace AtlasNet
         {
             get
             {
-                if (backend == null || (!backend.IsRunning && backendUsesEditorLoopback != editorLoopback))
+                if (backend == null || (!backend.IsRunning && backendUsesEditorLoopback != UsesEditorLoopback))
                 {
                     var spawnPosition = backend?.PlayerSpawnPosition;
-                    backendUsesEditorLoopback = editorLoopback;
-                    if (editorLoopback)
+                    backendUsesEditorLoopback = UsesEditorLoopback;
+                    if (UsesEditorLoopback)
                     {
 #if UNITY_EDITOR
                         backend = new EditorLoopbackBackend(this);
@@ -163,10 +169,30 @@ namespace AtlasNet
         public event Action<SessionId> SessionJoined;
         public event Action<SessionId> SessionLeft;
 
-        private void Awake() => ValidateRegistry();
+        private void Awake()
+        {
+            ValidateRegistry();
+            if (!Singleton) Singleton = this;
+            if (runInBackground) Application.runInBackground = true;
+        }
+        private void Start()
+        {
+#if UNITY_SERVER || UNITY_STANDALONE_LINUX
+            // A custom provider owns its startup (for example Soccer assigns spawn positions first).
+            if (backendProvider || UsesEditorLoopback || IsRunning) return;
+            var args = Environment.GetCommandLineArgs();
+            if (Array.IndexOf(args, "-atlasnet-socket") >= 0 && Array.IndexOf(args, "-atlasnet-shard") >= 0)
+                StartWorker();
+#endif
+        }
+
         private void Update() => Backend.PollAndTick(Time.deltaTime);
         private void LateUpdate() => (backend as IFlushableWorldBackend)?.FlushSend();
-        private void OnDestroy() { if (backend != null) backend.Stop(); }
+        private void OnDestroy()
+        {
+            if (Singleton == this) Singleton = null;
+            backend?.Stop();
+        }
 
         public void ValidateRegistry() => Backend.ValidateRegistry();
         public void StartServer() => Backend.StartServer();
@@ -174,6 +200,7 @@ namespace AtlasNet
         public void StartClient() => Backend.StartClient();
         public void StartWorker() => Backend.StartWorker();
         public void Stop() => Backend.Stop();
+        public void Shutdown() => Stop();
         public NetworkObject Spawn(string prefabId, Vector3 position, Quaternion rotation, SessionId owner = default) => Backend.Spawn(prefabId, position, rotation, owner);
         public NetworkObject Spawn(NetworkObject prefab, Vector3 position, Quaternion rotation, SessionId owner = default) => Backend.Spawn(prefab, position, rotation, owner);
         public void RequestSpawn(NetworkObject source, NetworkObject prefab, Vector3 position, Quaternion rotation, SessionId owner = default) => Backend.RequestSpawn(source, prefab, position, rotation, owner);
@@ -291,6 +318,7 @@ namespace AtlasNet
             if (playerPrefab != null &&
                 (!prefabRegistry.TryGetValue(playerPrefab.PrefabId, out var registeredPlayer) || registeredPlayer != playerPrefab))
                 throw new InvalidOperationException($"AtlasNet Player Prefab '{playerPrefab.name}' must be registered in a Network Prefabs List assigned to NetworkManager");
+            FingerprintRegistry();
         }
 
         // Native adapters deliver lifecycle notifications on Unity's main thread.

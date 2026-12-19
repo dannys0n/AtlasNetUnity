@@ -32,6 +32,26 @@ namespace AtlasNet
         public NetworkManager Manager { get; private set; }
         public bool IsSpawned => Manager != null;
         public bool IsOwner => IsSpawned && Manager.IsClient && OwnerSession == Manager.LocalSession;
+        public bool IsPlayerObject => IsSpawned && OwnerSession.Value != 0 && Manager.PlayerPrefab &&
+            Manager.PlayerPrefab.prefabId == prefabId && !string.IsNullOrEmpty(prefabId);
+        public bool IsLocalPlayer => IsPlayerObject && IsOwner;
+
+        public NetworkObject SpawnAsPlayerObject(SessionId owner, NetworkManager manager = null)
+        {
+            manager ??= NetworkManager.Singleton;
+            if (!manager) throw new InvalidOperationException("A running NetworkManager is required.");
+            return manager.SpawnPlayerObject(this, owner);
+        }
+
+        public void NetworkShow(SessionId session) => RequireAuthority().ShowTo(this, session);
+        public void NetworkHide(SessionId session) => RequireAuthority().HideFrom(this, session);
+
+        private NetworkManager RequireAuthority()
+        {
+            if (!HasAuthority) throw new InvalidOperationException("Visibility requires simulation authority.");
+            return Manager;
+        }
+
         public bool HasAuthority => IsSpawned && Manager.CanSimulate(this);
         internal NetworkBehaviour[] Behaviours => behaviours;
         internal bool HasCompletedSpawn => completedSpawn;

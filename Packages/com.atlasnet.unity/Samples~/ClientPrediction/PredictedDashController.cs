@@ -3,7 +3,7 @@ using UnityEngine;
 namespace AtlasNet.Samples
 {
     [RequireComponent(typeof(CharacterController))]
-    public sealed class PredictedDashController : PredictedBehaviour<PredictedDashController.Input, PredictedDashController.State>
+    public sealed class PredictedDashController : AttributedPredictedBehaviour<PredictedDashController.Input, PredictedDashController.State>
     {
         public struct Input : IPredictionData
         {
@@ -72,7 +72,8 @@ namespace AtlasNet.Samples
             return next;
         }
 
-        protected override void SimulateTick(Input next, float deltaTime)
+        [Replicate]
+        private void Move(Input next, float deltaTime)
         {
             state.DashCooldown = Mathf.Max(0, state.DashCooldown - deltaTime);
             var direction = new Vector3(next.Move.x, 0, next.Move.y);
@@ -91,6 +92,7 @@ namespace AtlasNet.Samples
         }
 
         protected override State CaptureReconcileState() => state;
-        protected override void ApplyReconcileState(State confirmed) => state = confirmed;
+        [Reconcile]
+        private void Restore(State confirmed) => state = confirmed;
     }
 }

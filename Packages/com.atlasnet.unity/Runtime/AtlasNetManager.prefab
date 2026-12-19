@@ -10,7 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6491936849266186596}
   - component: {fileID: 3833728367039662728}
-  - component: {fileID: 8887094956324677619}
+  - component: {fileID: 7461324085664963345}
   m_Layer: 0
   m_Name: AtlasNetManager
   m_TagString: Untagged
@@ -43,26 +43,14 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: a1000000000000000000000000000002, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkManager
-  playerPrefab: {fileID: 1006, guid: b2000000000000000000000000000005, type: 3}
-  networkPrefabsLists:
-  - {fileID: 11400000, guid: d2000000000000000000000000000001, type: 2}
+  playerPrefab: {fileID: 0}
+  networkPrefabsLists: []
+  editorLoopback: 0
+  runInBackground: 1
   tickRate: 30
-  logLevel: 1
-  port: 7777
-  localAddress: 127.0.0.1
-  automaticLocalHandoffs: 0
-  localPartitionCenter: {fileID: 0}
-  localRegionDebugExtent: 10000
-  localBoundaryMargin: 0.75
-  backendProvider: {fileID: 0}
-  editorLoopback: 1
-  transportProvider: {fileID: 0}
-  serverTransport: 0
-  clientTransport: 0
-  listenAddress: 0.0.0.0
---- !u!114 &8887094956324677619
+--- !u!114 &7461324085664963345
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -71,11 +59,10 @@ MonoBehaviour:
   m_GameObject: {fileID: 3262441808943620101}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 97472646d08cb394196f30873ce659fc, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::ClientBoundaryOverlay
-  manager: {fileID: 3833728367039662728}
-  wallMaterial: {fileID: 2100000, guid: 555424c2063747adb8e1f2ce1510696c, type: 2}
-  viewRadius: 80
-  wallHeight: 12
-  showBoundaries: 1
+  m_Script: {fileID: 11500000, guid: 7143e2c8ca94407dbf039678a493108b, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.AtlasNetTransport
+  address: 127.0.0.1
+  port: 7777
+  connectTimeout: 30
+  disconnectTimeout: 30

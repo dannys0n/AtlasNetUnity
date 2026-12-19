@@ -4,11 +4,52 @@ using UnityEngine;
 
 namespace AtlasNet.Editor
 {
+    [CustomEditor(typeof(NetworkDiagnostics))]
+    internal sealed class NetworkDiagnosticsEditor : UnityEditor.Editor
+    {
+        public override bool RequiresConstantRepaint() => Application.isPlaying;
+        public override void OnInspectorGUI()
+        {
+            var d = (NetworkDiagnostics)target;
+            EditorGUILayout.LabelField("Client traffic", $"{d.ReceivedKiBPerSecond:F1} KiB/s in, {d.SentKiBPerSecond:F1} KiB/s out");
+            EditorGUILayout.LabelField("Round Trip", d.RoundTripMilliseconds < 0 ? "Unavailable" : $"{d.RoundTripMilliseconds:F0} ms");
+            EditorGUILayout.LabelField("Local Replicas", d.Replicas.ToString());
+        }
+    }
+
+    [CustomEditor(typeof(NetworkSimulator))]
+    internal sealed class NetworkSimulatorEditor : UnityEditor.Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            EditorGUILayout.HelpBox("Simulates inbound client signals after transport in Play Mode and development builds. Attach before connecting.", MessageType.Info);
+            DrawDefaultInspector();
+        }
+    }
+
+    [CustomEditor(typeof(AtlasNetTransport))]
+    internal sealed class AtlasNetTransportEditor : UnityEditor.Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            var transport = (AtlasNetTransport)target;
+            var manager = transport.GetComponent<NetworkManager>();
+            using (new EditorGUI.DisabledScope(Application.isPlaying && manager && manager.IsRunning))
+            {
+                serializedObject.Update();
+                foreach (var name in new[] { "address", "port", "connectTimeout", "disconnectTimeout" })
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty(name));
+                serializedObject.ApplyModifiedProperties();
+            }
+            EditorGUILayout.HelpBox("Native clients use UDP. Browser clients use WebSockets. Timeouts are in seconds. Transport and ingress limits still apply.", MessageType.Info);
+        }
+    }
+
     [CustomEditor(typeof(NetworkManager))]
     [CanEditMultipleObjects]
     internal sealed class NetworkManagerEditor : UnityEditor.Editor
     {
-        private bool showTransportTuning;
+
         public override void OnInspectorGUI()
         {
             serializedObject.Update();
@@ -22,28 +63,21 @@ namespace AtlasNet.Editor
             using (new EditorGUI.DisabledScope(running))
             {
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("tickRate"), new GUIContent("Tick Rate"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("localAddress"), new GUIContent("Local Address"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("port"), new GUIContent("Port"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("runInBackground"));
+                if (targets.Length == 1 && !((NetworkManager)target).NetworkTransport)
+                {
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("localAddress"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("port"));
+                    if (GUILayout.Button("Add AtlasNet Transport"))
+                        Undo.AddComponent<AtlasNetTransport>(((NetworkManager)target).gameObject);
+                }
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("editorLoopback"), new GUIContent("Editor Loopback", "Run one in-process host without backend services. Editor only."));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("protocolVersion"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("connectionApproval"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("forceSamePrefabs"));
                 var provider = serializedObject.FindProperty("backendProvider");
                 EditorGUILayout.PropertyField(provider, new GUIContent("Backend Override", "Leave empty to use AtlasNet unless Editor Loopback is enabled."));
-                if (provider.objectReferenceValue != null)
-                {
-                    showTransportTuning = EditorGUILayout.Foldout(showTransportTuning, "Custom Backend Transport", true);
-                    if (showTransportTuning)
-                    {
-                        using (new EditorGUI.IndentLevelScope())
-                        {
-                            EditorGUILayout.PropertyField(serializedObject.FindProperty("serverTransport"));
-                            EditorGUILayout.PropertyField(serializedObject.FindProperty("clientTransport"));
-                            EditorGUILayout.PropertyField(serializedObject.FindProperty("listenAddress"));
-                            EditorGUILayout.PropertyField(serializedObject.FindProperty("transportProvider"));
-                            EditorGUILayout.PropertyField(serializedObject.FindProperty("udpDisconnectTimeoutMS"));
-                            EditorGUILayout.PropertyField(serializedObject.FindProperty("webSocketDisconnectTimeoutMS"));
-                        }
-                    }
-                }
-                EditorGUILayout.HelpBox("AtlasNet listeners are configured by the backend deployment. Editor Loopback starts a single local host.", MessageType.None);
+                EditorGUILayout.HelpBox("Set the client endpoint on AtlasNet Transport. The deployment starts shard workers and configures listeners. Editor Loopback only affects Play Mode.", MessageType.None);
                 EditorGUILayout.Space();
                 EditorGUILayout.LabelField("Prefab Settings", EditorStyles.boldLabel);
                 var player = serializedObject.FindProperty("playerPrefab");
@@ -91,7 +125,6 @@ namespace AtlasNet.Editor
                     }
                     else
                     {
-                        if (GUILayout.Button("Start Shard Worker")) manager.StartWorker();
                         if (GUILayout.Button("Join as Client")) manager.StartClient();
                     }
                 }
@@ -149,7 +182,34 @@ namespace AtlasNet.Editor
     [CanEditMultipleObjects]
     internal sealed class NetworkTransformEditor : UnityEditor.Editor
     {
-        private bool showTuning;
+        private void AxisRow(SerializedProperty enabled, string name, string label)
+        {
+            var axes = serializedObject.FindProperty(name);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.PropertyField(enabled, new GUIContent(label, enabled.tooltip));
+                using (new EditorGUI.DisabledScope(!AnyEnabled(enabled)))
+                {
+                    foreach (string axis in new[] { "x", "y", "z" })
+                    {
+                        GUILayout.Label(axis.ToUpperInvariant(), GUILayout.Width(13));
+                        EditorGUILayout.PropertyField(axes.FindPropertyRelative(axis), GUIContent.none, GUILayout.Width(18));
+                    }
+                }
+            }
+        }
+
+        private void Field(string name, string label)
+        {
+            var property = serializedObject.FindProperty(name);
+            EditorGUILayout.PropertyField(property, new GUIContent(label, property.tooltip));
+        }
+
+        private static void Heading(string label)
+        {
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField(label, EditorStyles.boldLabel);
+        }
 
         public override void OnInspectorGUI()
         {
@@ -157,46 +217,48 @@ namespace AtlasNet.Editor
             var targetTransform = serializedObject.FindProperty("target");
             var syncPosition = serializedObject.FindProperty("syncPosition");
             var syncRotation = serializedObject.FindProperty("syncRotation");
-            var interpolate = serializedObject.FindProperty("interpolate");
+            var syncScale = serializedObject.FindProperty("syncScale");
 
             using (new EditorGUI.DisabledGroupScope(EditorApplication.isPlayingOrWillChangePlaymode))
             {
                 EditorGUILayout.PropertyField(targetTransform);
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("inLocalSpace"));
+                Heading("Axis to Synchronize");
+                AxisRow(syncPosition, "positionAxes", "Position");
+                AxisRow(syncRotation, "rotationAxes", "Rotation");
+                AxisRow(syncScale, "scaleAxes", "Scale");
 
-                EditorGUILayout.Space();
-                EditorGUILayout.LabelField("Synchronization", EditorStyles.boldLabel);
-                EditorGUILayout.PropertyField(syncPosition);
-                EditorGUILayout.PropertyField(syncRotation);
-                var syncScale = serializedObject.FindProperty("syncScale");
-                EditorGUILayout.PropertyField(syncScale);
+                Heading("Authority");
                 DrawAuthority(syncPosition, syncRotation);
-                if (AnyEnabled(syncScale))
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("scaleWriter"));
+                if (AnyEnabled(syncScale)) Field("scaleWriter", "Scale Authority");
 
-                EditorGUILayout.Space();
-                EditorGUILayout.PropertyField(interpolate, new GUIContent("Interpolate Remote Copies", interpolate.tooltip));
-                showTuning = EditorGUILayout.Foldout(showTuning, "Network Tuning", true);
-                if (showTuning)
+                Heading("Thresholds");
+                if (AnyEnabled(syncPosition)) Field("positionThreshold", "Position");
+                if (AnyEnabled(syncRotation)) Field("rotationThreshold", "Rotation (Degrees)");
+                if (AnyEnabled(syncScale)) Field("scaleThreshold", "Scale");
+
+                Heading("Delivery");
+                Field("sendIntervalTicks", "Send Interval (Ticks)");
+                Field("useUnreliableDeltas", "Use Unreliable Deltas");
+                Field("compactDeltas", "Compact Deltas");
+                Field("useQuaternionCompression", "Use Quaternion Compression");
+                Field("useHalfFloatPrecision", "Use Half Float Precision");
+                Heading("Configurations");
+                Field("inLocalSpace", "In Local Space");
+                Field("interpolate", "Interpolate");
+                if (AnyEnabled(serializedObject.FindProperty("interpolate")))
                 {
-                    EditorGUI.indentLevel++;
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("sendIntervalTicks"));
-                    if (AnyEnabled(syncPosition))
-                        EditorGUILayout.PropertyField(serializedObject.FindProperty("positionThreshold"));
-                    if (AnyEnabled(syncRotation))
-                        EditorGUILayout.PropertyField(serializedObject.FindProperty("rotationThreshold"));
-                    if (AnyEnabled(interpolate))
+                    using (new EditorGUI.IndentLevelScope())
                     {
-                        EditorGUILayout.PropertyField(serializedObject.FindProperty("interpolationBufferTicks"));
+                        Field("usePositionSlerp", "Slerp Position");
+                        Field("interpolateOwner", "Interpolate Owner");
+                        Field("interpolationBufferTicks", "Interpolation Buffer (Ticks)");
                         if (AnyEnabled(syncPosition))
                         {
-                            var snap = serializedObject.FindProperty("snapOnLargeMove");
-                            EditorGUILayout.PropertyField(snap);
-                            if (AnyEnabled(snap))
-                                EditorGUILayout.PropertyField(serializedObject.FindProperty("snapDistance"));
+                            Field("snapOnLargeMove", "Snap on Large Move");
+                            if (AnyEnabled(serializedObject.FindProperty("snapOnLargeMove")))
+                                Field("snapDistance", "Snap Distance");
                         }
                     }
-                    EditorGUI.indentLevel--;
                 }
             }
 
@@ -393,8 +455,8 @@ namespace AtlasNet.Editor
             serializedObject.Update();
             var animator = serializedObject.FindProperty("animator");
             EditorGUILayout.PropertyField(animator, new GUIContent("Animator"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("sendIntervalTicks"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("writer"), new GUIContent("Authority Mode"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("sendIntervalTicks"), new GUIContent("Send Interval (Ticks)"));
             serializedObject.ApplyModifiedProperties();
             if (!serializedObject.isEditingMultipleObjects && animator.objectReferenceValue == null)
                 EditorGUILayout.HelpBox("Assign an Animator, or AtlasNet will search children when this object spawns.", MessageType.Info);

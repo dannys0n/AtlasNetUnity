@@ -98,7 +98,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
     public Func<SessionId, Vector3> PlayerSpawnPosition { get; set; }
 
     public event Action<SessionId> SessionJoined;
-    public event Action<SessionId> SessionLeft { add { } remove { } }
+    public event Action<SessionId> SessionLeft;
     public event Action ServerStarted;
     public event Action<bool, bool> Stopped;
 
@@ -259,7 +259,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         reply["ok"] = type switch
         {
             "spawn" => SpawnPlayer(request),
-            "despawn" => TryDespawn(new EntityId(request.Value<ulong>("entity"))),
+            "despawn" => RemoveFromWorld(new EntityId(request.Value<ulong>("entity"))),
             "shutdown" => quitting = true,
             _ => migration.Handle(request, reply)
         };
@@ -280,6 +280,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         if (manager.TryGet(id, out var existing)) return existing.OwnerSession == owner;
         foreach (var player in manager.SpawnedObjects)
             if (player.OwnerSession == owner) return false;
+        if (!manager.Approve(owner, admission)) return false;
         var position = (JArray)request["position"];
         var placement = new Vector3(position[0].Value<float>(), position[2].Value<float>(), position[1].Value<float>());
         var spawn = spectator ? placement : PlayerSpawnPosition?.Invoke(owner) ?? placement;
@@ -328,6 +329,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
     {
         if (!IsRunning) return;
         bool wasServer = IsServer;
+        var session = LocalSession;
         connection?.Dispose();
         StopClient();
         connection = null;
@@ -337,7 +339,19 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         awaitingFirstClientCommand.Clear();
         OnStopped();
         frozen.Clear();
+        if (!wasServer && session.Value != 0) SessionLeft?.Invoke(session);
         Stopped?.Invoke(wasServer, !wasServer);
+    }
+
+    // The module uses despawn for removal and a different path for migration.
+    private bool RemoveFromWorld(EntityId id)
+    {
+        if (!manager.TryGet(id, out var replica)) return true;
+        var owner = replica.OwnerSession;
+        bool player = replica.IsPlayerObject;
+        if (!TryDespawn(id)) return false;
+        if (player) SessionLeft?.Invoke(owner);
+        return true;
     }
 
     public bool TryDespawn(EntityId id)
@@ -425,8 +439,21 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
     public void ValidateNamedMessageRecipient(SessionId recipient) => throw Missing();
     public void SendNamedMessage(SessionId recipient, ulong messageId, byte[] payload, NetworkDelivery delivery) => throw Missing();
     public void DisconnectClient(SessionId session, string reason = null) => throw Missing();
-    public void HideFrom(NetworkObject obj, SessionId session) => throw Missing();
-    public void ShowTo(NetworkObject obj, SessionId session) => throw Missing();
+    public void HideFrom(NetworkObject obj, SessionId session) => SetReplicaVisibility(obj, session, false);
+    public void ShowTo(NetworkObject obj, SessionId session) => SetReplicaVisibility(obj, session, true);
+    private const uint VisibilitySignal = 0x41550C;
+
+    // Replica presentation only. AtlasNet still controls spatial routing and permissions.
+    private void SetReplicaVisibility(NetworkObject obj, SessionId session, bool visible)
+    {
+        if (!obj || !CanSimulate(obj) || session.Value == 0 || obj.OwnerSession == session)
+            throw new InvalidOperationException("Select an authoritative object and a non-owner observer.");
+        using var writer = new NetWriter();
+        writer.Write(obj.EntityId);
+        writer.Write(visible);
+        Publish(obj, VisibilitySignal, writer, session);
+        if (visible && !IsObserver(obj)) PublishReplicaSnapshot(obj, session);
+    }
     // Private adapter protocol, carried by AtlasNet client signals.
     public const uint SnapshotSignal = 0x415501;
     public const uint VariableSignal = 0x415502;
@@ -540,9 +567,14 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
                 (scaleInterestEnabled && !IsObserver(obj) ? SessionSupportsScaleInterest : 0)));
             admission.Write(obj.EntityId);
             admission.Write(GetAdmissionTeam(obj));
+            manager.WriteSessionSettings(admission);
             Publish(obj, SessionSignal, admission, obj.OwnerSession);
         }
-        if (IsObserver(obj)) return;
+        if (!IsObserver(obj)) PublishReplicaSnapshot(obj, default);
+    }
+
+    private void PublishReplicaSnapshot(NetworkObject obj, SessionId recipient)
+    {
         using var writer = new NetWriter();
         WriteEntityHeader(writer, obj);
         writer.Write(obj.PrefabId);
@@ -551,7 +583,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         writer.Write(obj.SimulationRotation);
         writer.WriteBytes(manager.CaptureReplicaSnapshot(obj.EntityId, default));
         writer.Write(Tick);
-        Publish(obj, SnapshotSignal, writer, spatialRadius: scaleInterestEnabled ? ScaleInterestRadius : 0);
+        Publish(obj, SnapshotSignal, writer, recipient, spatialRadius: scaleInterestEnabled ? ScaleInterestRadius : 0);
     }
 
     private static void WriteEntityHeader(NetWriter writer, NetworkObject obj)
@@ -666,7 +698,9 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         var obj = component.NetworkObject;
         if (!CanSimulate(obj)) return;
         bool scaleMotion = UsesSpatialPoseBatch(obj);
-        if (batchBroadcastPoses && !scaleInterestEnabled && !scaleMotion)
+        bool stream = component.UseUnreliableDeltas && (flags & 8) == 0;
+        bool batch = stream && !component.CompactDeltas && !component.UseHalfFloatPrecision && !component.UseQuaternionCompression;
+        if (batch && batchBroadcastPoses && !scaleInterestEnabled && !scaleMotion)
         {
             QueueScalePose(new ScalePose(obj, component.BehaviourIndex, flags, position, rotation, scale));
             return;
@@ -674,9 +708,9 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         const uint observerRate = 20;
         uint tickRate = (uint)manager.TickRate;
         ulong phasedTick = (ulong)Tick + ScaleSendPhase(obj.EntityId, tickRate);
-        if (scaleMotion && phasedTick * observerRate / tickRate ==
+        if (stream && scaleMotion && phasedTick * observerRate / tickRate ==
             (phasedTick - 1) * observerRate / tickRate) return;
-        if (scaleMotion && scaleInterestEnabled)
+        if (batch && scaleMotion && scaleInterestEnabled)
         {
             QueueScalePose(new ScalePose(obj, component.BehaviourIndex, flags, position, rotation, scale));
             return;
@@ -684,12 +718,9 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         using var writer = new NetWriter();
         WriteEntityHeader(writer, obj);
         writer.Write(component.BehaviourIndex);
-        writer.Write(flags);
-        writer.Write(position);
-        writer.Write(rotation);
-        if ((flags & 4) != 0) writer.Write(scale);
+        AtlasNet.Native.TransformDelta.Write(writer, component, flags, position, rotation, scale);
         writer.Write(Tick);
-        Publish(obj, TransformSignal, writer, stateStream: true, spatialRadius: scaleMotion ? ScaleInterestRadius : 0);
+        Publish(obj, TransformSignal, writer, stateStream: stream, spatialRadius: scaleMotion ? ScaleInterestRadius : 0);
     }
 
     public void SendAnimator(NetworkAnimator component, byte[] payload)

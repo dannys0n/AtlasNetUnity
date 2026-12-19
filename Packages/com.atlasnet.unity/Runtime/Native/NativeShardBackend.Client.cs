@@ -29,11 +29,15 @@ public partial class NativeShardBackend
     private double nextBallContactProbe;
     private const double PingInterval = 1;
     private const double PingTimeout = 4;
+    private readonly System.Collections.Generic.HashSet<EntityId> hiddenReplicas = new();
     private bool pingSupported;
     private uint nextPingId;
     private uint pendingPingId;
     private double pingSentAt;
     private double nextPingAt;
+    private NetworkSimulator simulator;
+    private double lastIncomingAt;
+    private int connectTimeout, idleTimeout;
     private float roundTripMilliseconds = -1;
 
     private sealed partial class ClientConnection
@@ -102,6 +106,15 @@ public partial class NativeShardBackend
     {
         if (IsRunning) throw new InvalidOperationException("An AtlasNet session is already running.");
         ValidateRegistry();
+        manager.ResetConnectionDiagnostics();
+        manager.ClientBytesReceived = 0;
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        simulator = manager.GetComponent<NetworkSimulator>();
+#endif
+        var settings = manager.NetworkTransport;
+        connectTimeout = settings ? settings.ConnectTimeout : 30;
+        idleTimeout = settings ? settings.DisconnectTimeout : 30;
+        lastIncomingAt = Time.realtimeSinceStartupAsDouble;
         var transport = new ClientConnection();
         byte[] admission = manager.ConnectionData ?? Array.Empty<byte>();
 
@@ -109,7 +122,7 @@ public partial class NativeShardBackend
         accumulated = 0;
         nextCommand = 0;
 #if UNITY_WEBGL && !UNITY_EDITOR
-        transport.OpenWebSocket(manager.Address, manager.Port, admission);
+        transport.OpenWebSocket(manager.Address, manager.Port, admission, connectTimeout);
 #else
         string endpoint = $"{manager.Address}:{manager.Port}";
         new Thread(() => transport.Run(endpoint, admission)) { IsBackground = true, Name = "AtlasNet native client" }.Start();
@@ -128,6 +141,8 @@ public partial class NativeShardBackend
 #endif
         }
         client = null;
+        simulator?.Clear();
+        hiddenReplicas.Clear();
         removedEntities.Clear();
         visibleScaleEntities.Clear();
         scaleInterestSupported = false;
@@ -185,6 +200,13 @@ public partial class NativeShardBackend
 #endif
 
         double now = Time.realtimeSinceStartupAsDouble;
+        if (simulator)
+            while (simulator.TryReceive(now, out var delayed))
+                ReceiveClientSignal(delayed, simulated: true);
+        bool joining = LocalSession.Value == 0;
+        int timeout = joining ? connectTimeout : idleTimeout;
+        if (timeout > 0 && now - lastIncomingAt >= timeout)
+            throw new TimeoutException(joining ? "AtlasNet session timed out before approval." : "AtlasNet stopped receiving server packets.");
         UpdateDebugRegions(now);
         SamplePing(now);
         if (remoteContactSupported && now >= nextBallContactProbe)
@@ -302,7 +324,7 @@ public partial class NativeShardBackend
         return packet;
     }
 
-    private void ReceiveClientSignal(byte[] packet, bool snapPose = false, int offset = 0, int length = -1)
+    private void ReceiveClientSignal(byte[] packet, bool snapPose = false, int offset = 0, int length = -1, bool simulated = false)
     {
         bool borrowed = length >= 0;
         if (!borrowed) length = packet.Length;
@@ -315,11 +337,22 @@ public partial class NativeShardBackend
         reader.ReadUInt();
         if (reader.ReadUInt() != length - HeaderSize)
             throw new IOException("Invalid AtlasNet packet size.");
+        if (!simulated)
+        {
+            lastIncomingAt = Time.realtimeSinceStartupAsDouble;
+            manager.ClientBytesReceived += length;
+        }
         if (instruction != 7) return;
         uint signal = reader.ReadUInt();
         uint instance = reader.ReadUInt();
         if (reader.ReadUInt() != length - HeaderSize - 12)
             throw new IOException("Invalid AtlasNet signal size.");
+        if (simulator && !simulated && !snapPose)
+        {
+            const int maskIndex = HeaderSize + 12 + 20 + 1;
+            bool canDrop = signal == TransformSignal && length > maskIndex && (packet[offset + maskIndex] & TransformDelta.Snap) == 0;
+            if (simulator.Enqueue(lastIncomingAt, packet, offset, length, canDrop)) return;
+        }
         if (signal == ScalePoseBatchSignal)
         {
             if (LocalSession.Value != 0) ReceiveScalePoseBatch(reader, snapPose);
@@ -373,11 +406,32 @@ public partial class NativeShardBackend
             }
             return;
         }
+        if (signal == VisibilitySignal)
+        {
+            var id = reader.ReadEntityId();
+            if (removedEntities.Contains(id)) return;
+            if (reader.ReadBool()) hiddenReplicas.Remove(id);
+            else
+            {
+                hiddenReplicas.Add(id);
+                stateSamples.Remove(id);
+                rpcStreams.Remove(id);
+                manager.RemoveReplica(id);
+            }
+            return;
+        }
         if (signal == SessionSignal)
         {
-            if (LocalSession.Value != 0) return;
-            LocalSession = reader.ReadSessionId();
+            var session = reader.ReadSessionId();
             byte capabilities = reader.HasRemaining ? reader.ReadByte() : (byte)0;
+            if (reader.Remaining >= 9)
+            {
+                reader.ReadEntityId();
+                reader.ReadByte();
+            }
+            manager.ReadSessionSettings(reader);
+            if (LocalSession.Value != 0) return;
+            LocalSession = session;
             scaleInterestSupported = (capabilities & SessionSupportsScaleInterest) != 0;
             pingSupported = (capabilities & SessionSupportsPing) != 0;
             remoteContactSupported = (capabilities & SessionSupportsRemoteContact) != 0;
@@ -389,6 +443,7 @@ public partial class NativeShardBackend
         if (LocalSession.Value != 0 && signal == 0x415507)
         {
             var removed = reader.ReadEntityId();
+            hiddenReplicas.Remove(removed);
             removedEntities.Add(removed);
             visibleScaleEntities.Remove(removed);
             rpcStreams.Remove(removed);
@@ -398,7 +453,7 @@ public partial class NativeShardBackend
         }
         if (LocalSession.Value == 0 || (signal < SnapshotSignal || signal > RpcSignal) && signal != SequencedRpcSignal) return;
         var entity = reader.ReadEntityId();
-        if (removedEntities.Contains(entity)) return;
+        if (removedEntities.Contains(entity) || hiddenReplicas.Contains(entity)) return;
         ulong worker = reader.ReadULong();
         uint epoch = reader.ReadUInt();
         bool exists = manager.TryGet(entity, out var replica);
@@ -452,13 +507,16 @@ public partial class NativeShardBackend
                 if (!NativeReplicationSamples.TryReadTransformTick(reader.UnreadSpan, out var transformTick))
                     throw new IOException("Invalid replica transform.");
                 byte flags = reader.ReadByte();
-                Vector3 position = reader.ReadVector3();
-                Quaternion rotation = reader.ReadQuaternion();
-                Vector3 scale = (flags & 4) != 0 ? reader.ReadVector3() : default;
+                bool compact = (flags & TransformDelta.Compact) != 0;
+                Vector3 position = !compact || (flags & 1) != 0 ? TransformDelta.ReadVector(reader, flags) : default;
+                Quaternion rotation = !compact || (flags & 2) != 0 ? TransformDelta.ReadRotation(reader, flags) : default;
+                Vector3 scale = (flags & 4) != 0 ? TransformDelta.ReadVector(reader, flags) : default;
+                bool teleport = (flags & TransformDelta.Snap) != 0;
+                flags &= 7;
                 uint poseTick = transformTick ?? instance;
-                flags = AcceptPoseChannels(entity, behaviour, flags, poseTick);
+                flags = AcceptPoseChannels(entity, behaviour, flags, poseTick, teleport);
                 if (flags != 0)
-                    manager.DispatchBackendTransform(entity, behaviour, flags, position, rotation, scale, snapPose);
+                    manager.DispatchBackendTransform(entity, behaviour, flags, position, rotation, scale, snapPose || teleport);
                 break;
             case AnimatorSignal:
                 byte[] animation = reader.ReadBytes();
@@ -548,12 +606,12 @@ public partial class NativeShardBackend
         _ => byte.MaxValue
     };
 
-    private byte AcceptPoseChannels(EntityId entity, byte behaviour, byte flags, uint tick)
+    private byte AcceptPoseChannels(EntityId entity, byte behaviour, byte flags, uint tick, bool allowSameTick = false)
     {
         if ((flags & ~7) != 0) throw new IOException("Invalid transform channels.");
         byte accepted = 0;
         for (byte channel = 1; channel <= 4; channel <<= 1)
-            if ((flags & channel) != 0 && AcceptStateSample(entity, TransformSignal, behaviour, tick, channel: channel))
+            if ((flags & channel) != 0 && AcceptStateSample(entity, TransformSignal, behaviour, tick, allowSameTick, channel))
                 accepted |= channel;
         return accepted;
     }

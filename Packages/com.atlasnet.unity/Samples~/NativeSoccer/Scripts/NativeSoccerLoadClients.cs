@@ -439,7 +439,7 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                     lastOwnState = now;
                 }
             }
-            if (signal == NativeShardBackend.TransformSignal && size >= entityHeader + 14 &&
+            if (signal == NativeShardBackend.TransformSignal && size >= entityHeader + 8 &&
                 (buffer[entityHeader + 1] & 1) != 0)
             {
                 ulong entity = BitConverter.ToUInt64(buffer, content);
@@ -451,14 +451,20 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                 uint instance = tick ?? BitConverter.ToUInt32(buffer, signalHeader + 4);
                 if (entity == ownEntity && AcceptState(epoch, instance, ref ownEpoch, ref ownInstance))
                 {
-                    position = ReadPosition(buffer, entityHeader + 2);
+                    position = ReadDeltaPosition(buffer, entityHeader + 1);
                     lastOwnTransform = lastOwnState = now;
                     hasPosition = true;
                 }
                 else if (entity == ball && AcceptState(epoch, instance, ref ballEpoch, ref ballInstance))
-                    ballPosition = ReadPosition(buffer, entityHeader + 2);
+                    ballPosition = ReadDeltaPosition(buffer, entityHeader + 1);
             }
         }
+
+        private static Vector3 ReadDeltaPosition(byte[] buffer, int flags) =>
+            (buffer[flags] & 32) == 0 ? ReadPosition(buffer, flags + 1) :
+            new Vector3(Mathf.HalfToFloat(BitConverter.ToUInt16(buffer, flags + 1)),
+                Mathf.HalfToFloat(BitConverter.ToUInt16(buffer, flags + 3)),
+                Mathf.HalfToFloat(BitConverter.ToUInt16(buffer, flags + 5)));
 
         private static Vector3 ReadPosition(byte[] buffer, int offset) =>
             new(BitConverter.ToSingle(buffer, offset), BitConverter.ToSingle(buffer, offset + 4),

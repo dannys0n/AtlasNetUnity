@@ -4,19 +4,19 @@ Install `com.atlasnet.unity` from the package Git URL in the repository README. 
 
 ## Run locally in Play Mode
 
-Open **01 Client Authority** and choose **Start Local Host**. The sample NetworkManager prefab enables **Editor Loopback**. It runs one in-process host for gameplay, spawning, and RPC iteration without WSL, Docker, or a native process. Disable it before building a player. Use AtlasNet to test remote clients, spatial interest, and handoffs.
+Open **01 Client Authority** and choose **Start Local Host**. The sample NetworkManager prefab enables **Editor Loopback**. It runs one in-process host for gameplay, spawning, and RPC iteration without WSL, Docker, or a native process. Player builds ignore that switch. Use AtlasNet to test remote clients, spatial interest, and handoffs.
 
 ## Connect to an AtlasNet world
 
-1. Disable **Editor Loopback** and leave **Backend Override** empty to use the native adapter.
+1. Drag `Packages/AtlasNet Unity/Runtime/AtlasNetManager.prefab` into your scene. Leave **Backend Override** empty for the built-in native adapter and turn off **Editor Loopback** for remote Play Mode tests.
 2. Register the same network prefabs on the clients and the shard player builds. A Unity shard launched by AtlasNet starts as a server using the IPC arguments supplied by the shard module.
-3. Set the manager's **Local Address** and **Port** to the AtlasNet client endpoint, then call `StartClient()`. The bundled Windows client uses UDP. Browser builds use a WebSocket endpoint. Configure listeners in the AtlasNet deployment.
+3. Set **Address** and **Port** on **AtlasNet Transport** to the AtlasNet client endpoint, then call `StartClient()`. The bundled Windows client uses UDP. Browser builds use a WebSocket endpoint. Configure listeners in the AtlasNet deployment.
 
 The AtlasNet adapter currently supports the Unity shard connection, entity lifecycle, transform and Animator replication, variables, and routed entity RPCs. Named messages, client-requested spawning, and manual per-client visibility overrides remain unavailable with this adapter.
 
 ## What gameplay code looks like
 
-`NetworkObject` holds a stable runtime `AtlasNet.EntityId`, a separate prefab ID, and a controlling `SessionId`. Attach `NetworkBehaviour` components on the same GameObject as `NetworkObject`. Create a **Network Prefabs List** asset through **Create > AtlasNet > Network Prefabs List**, add the root `NetworkObject` prefabs to it, and assign one or more of these assets to **Network Prefabs Lists** on `NetworkManager`. A list can be shared by multiple managers. Assign **Player Prefab** separately to spawn one player for each joined session; that prefab must also appear in an assigned list. The prefab ID is generated from the saved asset rather than entered by hand; gameplay code can spawn a registered prefab by reference. If no Player Prefab is assigned, automatic player creation is disabled. By default, players spawn at the prefab's position; the sample sets `PlayerSpawnPosition` to spread them apart.
+`NetworkObject` holds a stable runtime `AtlasNet.EntityId`, a separate prefab ID, and a controlling `SessionId`. Attach `NetworkBehaviour` components on the same GameObject as `NetworkObject`. Create a **Network Prefabs List** asset through **Create > AtlasNet > Network Prefabs List**, add the root `NetworkObject` prefabs to it, and assign one or more of these assets to **Network Prefabs Lists** on `NetworkManager`. A list can be shared by multiple managers. Assign **Player Prefab** separately to spawn one player for each joined session; that prefab must also appear in an assigned list. The prefab ID is generated from the saved asset rather than entered by hand; gameplay code can spawn a registered prefab by reference. Native player admissions require a registered Player Prefab. Loopback may run without one. By default, players spawn at the prefab's position; the sample sets `PlayerSpawnPosition` to spread them apart.
 
 ```csharp
 public sealed class ExampleAction : NetworkBehaviour
@@ -60,3 +60,34 @@ The IL post-processor currently supports instance `void` RPC methods on non-gene
 Import **00 Shared** and **Native Soccer** in Unity Package Manager, then open the AtlasNet Deployment window. The package supplies Soccer build-profile templates, Docker recipes, and Terraform configuration. On the first Terraform action the window copies missing configuration files into the project's `.atlasnet-deployment/terraform` directory. Existing local configuration and state stay in place.
 
 Install the Unity build modules you need, AWS CLI, Terraform, kubectl, and Docker. Sign in with an AWS CLI profile and select the directory containing the AtlasNet Linux x64 runtime binaries. Build the Linux server, optionally build the Web client, then follow the deployment window through validation, cluster creation, and deployment. The native server binaries and AWS credentials are supplied separately.
+
+## Sessions and diagnostics
+
+The manager uses a transport on the same GameObject. For older scenes, select **Add AtlasNet Transport** to copy the legacy endpoint. Use `manager.NetworkTransport.SetConnectionData("localhost", 5919)` before connecting. **Run In Background** asks Unity to keep updating. Browsers can still throttle hidden tabs.
+
+- **Connection Approval** requires a synchronous `manager.ConnectionApproval = (session, data) => ...` callback on every shard before startup. A missing required callback, false result or exception rejects the spawn. Assigning a callback also opts in. The native module accepts an empty player payload or its spectator marker only. This is a gameplay admission policy, not identity verification.
+- Match **Protocol Version**, **Tick Rate** and registered prefabs across builds. **Force Same Prefabs** checks prefab IDs and the player assignment. Increment the protocol revision for incompatible scripts or encodings. The joining Unity client checks the session response before calling its connected callback. Older builds cannot enforce these checks. This is not a server security boundary.
+- `NetworkManager.Singleton` selects the first initialized manager. Prefer an explicit reference for multiple worlds. Read `LocalPlayer` after its replica spawns. `IsLocalPlayer` excludes other owned objects. Native ingress creates one player. `SpawnAsPlayerObject` returns the existing player on its authority and cannot register additional native sessions.
+- `LocalTime` counts simulation ticks. `ServerTime` estimates the last reporting shard's clock between session updates. Shards do not share a synchronized global clock.
+- `NetworkHide(session)` and `NetworkShow(session)` control a remote replica. The client discards hidden updates. Use backend interest for bandwidth and permissions for sensitive data. A loopback host has no separate remote copy.
+- Add **Network Diagnostics** for client throughput, round trip and replica counts. Add **Network Simulator** before connecting to delay incoming Unity signals in Play Mode or development clients. Loss affects individual transform updates only. These settings cannot reproduce transport handshake failures or bandwidth limits.
+- Use `Shutdown()` to stop. For Linux workers with the default provider, the manager starts when the shard module supplies both IPC arguments. Custom providers own their own startup.
+
+## Choosing a transform setup
+
+Use one writer per channel. The default split lets the server move a character while its owner turns to aim. For a server-driven object, set both writers to Server. Scale is local and disabled by default. Call `Teleport(position, rotation, scale)` on the simulation authority to snap server-written channels. Owner-written channels stay under owner control.
+
+- Select X, Y and Z under each channel. Disabled axes keep their local values on the receiving object. Use matching prefab settings across peers.
+- Thresholds control when changes trigger updates. Axis selection alone does not compress the packet. Compact Deltas omits unchanged channels. Half Float Precision reduces position and scale precision, and Quaternion Compression uses four signed 16-bit components. Snapshots retain full precision. Rebuild clients before enabling these options. Partial rotation uses Euler angles, so keep all axes enabled for tumbling objects.
+- Interpolate Owner smooths received server movement on the controlling client. It does not predict input.
+
+## Writing a predicted motor
+
+Start with the Client Prediction sample and open PredictedDashController. For custom callbacks, derive from `AttributedPredictedBehaviour<TInput, TState>`. Both types must be unmanaged and implement `IPredictionData`.
+
+1. Override `ReadInput()` to sample controls.
+2. Mark one instance method `[Replicate] void Move(TInput input, float deltaTime)`. Use the supplied step for simulation, including replay.
+3. Override `CaptureReconcileState()` to capture all state that affects future movement.
+4. Mark one instance method `[Reconcile] void Restore(TState state)` to restore that state before replay.
+
+AtlasNet schedules the callbacks on its prediction timeline. Avoid sending RPCs or playing one-shot effects inside replayable movement. Existing `PredictedBehaviour<TInput, TState>` overrides still work. Use one approach per motor and avoid adding NetworkTransform to the same target.

@@ -66,6 +66,7 @@ namespace AtlasNet
 
         void HandleStopped(bool server, bool client)
         {
+            clockReceived = false;
             connectedClients.Clear();
             customMessagingManager?.ClearHandlers();
             customMessagingManager = null;
