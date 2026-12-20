@@ -28,6 +28,18 @@ namespace AtlasNet.Samples.DeveloperReference
         [Rpc(SendTo.SpecifiedInParams, InvokePermission = RpcInvokePermission.Server)]
         public void ReplyRpc(SessionId target, string message) => Debug.Log(message);
 
+        // Pass NetworkObjectReference directly; try/using blocks are supported inside RPC bodies.
+        [Rpc(SendTo.Observers, InvokePermission = RpcInvokePermission.Server)]
+        public void PingTargetRpc(NetworkObjectReference target)
+        {
+            using (var writer = new NetWriter())
+            {
+                writer.Write(target);
+                if (target.TryGet(out var obj, NetworkManager))
+                    Debug.Log($"Target {obj.EntityId} is resident here.");
+            }
+        }
+
         // Use only for harmless, client-authored effects.
         [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Owner)]
         public void CosmeticRpc() => Debug.Log("Show a cosmetic effect.");

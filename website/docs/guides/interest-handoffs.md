@@ -23,7 +23,7 @@ Use [RPCs](./rpcs.md) for transient effects. A past wave or impact should come f
 
 ## Debug views
 
-Use the **Remote Manager** in [Native Soccer](../deployment/native-soccer.md) to inspect reported shard regions. Compare that view with the entity's `SimulationWorker`, `AuthorityEpoch`, and local `HasAuthority` when diagnosing a handoff. Debug geometry shows the backend's reported partition and visibility depends on which replicas a viewer receives.
+Use the **Remote Manager** in [Native Soccer](../deployment/native-soccer.md) to inspect reported shard regions. Compare that view with the entity's `SimulationShardId`, `AuthorityEpoch`, and local `HasAuthority` when diagnosing a handoff. Debug geometry shows the backend's reported partition and visibility depends on which replicas a viewer receives.
 
 Test with at least two running shards and a separately joined client. Move across a visible boundary and check that the entity survives, the authoring shard changes, and state such as team color stays consistent. Then join a new client and check its initial state.
 

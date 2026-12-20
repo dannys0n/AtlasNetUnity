@@ -33,7 +33,7 @@ AtlasNet calls each phase on the root's `NetworkBehaviour` components in Inspect
 3. `public override void OnNetworkPreDespawn()` can read sibling state before cleanup.
 4. `public override void OnNetworkDespawn()` releases subscriptions and local resources.
 
-Inside these callbacks, read `EntityId`, `OwnerSession`, `SimulationWorker` and `AuthorityEpoch` directly on the behaviour. Outside the spawned lifetime these properties return their default values. Check `IsSpawned` before using them because worker zero is valid. If both Unity and AtlasNet define `EntityId`, use `AtlasNet.EntityId` when declaring a variable explicitly.
+Inside these callbacks, read `EntityId`, `OwnerSession`, `SimulationShardId` and `AuthorityEpoch` directly on the behaviour. Outside the spawned lifetime these properties return their default values. Check `IsSpawned` before using them because worker zero is valid. If both Unity and AtlasNet define `EntityId`, use `AtlasNet.EntityId` when declaring a variable explicitly.
 
 ## Despawn the entity
 

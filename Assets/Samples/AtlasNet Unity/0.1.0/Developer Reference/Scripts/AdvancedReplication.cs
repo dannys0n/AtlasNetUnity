@@ -3,13 +3,30 @@ using UnityEngine;
 
 namespace AtlasNet.Samples.DeveloperReference
 {
+    public enum DamageKind : byte { Physical, Fire, Frost }
+
+    public struct HitSummary : INetworkSerializable
+    {
+        public DamageKind Kind;
+        public int Amount;
+        public NetworkObjectReference Attacker;
+
+        public void NetworkSerialize(NetBufferSerializer serializer)
+        {
+            serializer.SerializeValue(ref Kind);
+            serializer.SerializeValue(ref Amount);
+            serializer.SerializeValue(ref Attacker);
+        }
+    }
+
     public sealed class AdvancedReplication : NetworkBehaviour
     {
         // Private inventory is written by the simulation. An owner may write cosmetic preferences.
-        private NetworkVariable<int> ammo = new(30,
+        [SerializeField] private NetworkVariable<int> ammo = new(30,
             NetworkVariableReadPermission.Owner, NetworkVariableWritePermission.Server);
-        private NetworkVariable<bool> showBadge = new(true,
+        [SerializeField] private NetworkVariable<bool> showBadge = new(true,
             NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        private NetworkVariable<HitSummary> lastHit = new(default);
 
         public void ShowBadge(bool visible)
         {
@@ -23,9 +40,18 @@ namespace AtlasNet.Samples.DeveloperReference
             return true;
         }
 
+        public void RecordHit(HitSummary hit)
+        {
+            if (HasAuthority) lastHit.Value = hit;
+        }
+
         // Reliable for an acknowledgement. Persistent state still belongs in a variable.
         [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server, Delivery = RpcDelivery.Reliable)]
         public void ConfirmReloadRpc() => Debug.Log("Reload confirmed");
+
+        // Custom INetworkSerializable structs, enums, and NetworkObjectReference work directly in RPCs.
+        [Rpc(SendTo.Observers, InvokePermission = RpcInvokePermission.Server, Delivery = RpcDelivery.Unreliable)]
+        public void HitEffectRpc(HitSummary hit) => Debug.Log($"{hit.Kind} hit for {hit.Amount}");
 
         // A missed spark does not need to be replayed.
         [Rpc(SendTo.Observers, InvokePermission = RpcInvokePermission.Server, Delivery = RpcDelivery.Unreliable)]

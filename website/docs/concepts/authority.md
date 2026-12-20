@@ -44,7 +44,7 @@ Configure writers independently through `NetworkTransform` and `NetworkVariable`
 | `PrefabId` | Which registered prefab to instantiate | Asset identity; generated in the editor |
 | `EntityId` | Which runtime network entity this is | Stable while that entity exists, including across handoffs |
 | `OwnerSession` | Controlling client session | Separate from worker assignment and transport connection |
-| `SimulationWorker` | Current simulation assignment | May change during handoff |
+| `SimulationShardId` | Current simulation assignment | May change during handoff |
 | `AuthorityEpoch` | Version of that assignment | Advances on committed handoff |
 
 An `EntityId` is not a persistent account/database ID. Despawning and later spawning a similar object creates a new entity. Unknown IDs can appear as interest changes; a worker is not expected to have seen every entity before.

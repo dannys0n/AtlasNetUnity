@@ -15,19 +15,34 @@ namespace AtlasNet.Samples.DeveloperReference
         protected override void OnNetworkPostSpawn()
         {
             // Sibling components have finished their own OnNetworkSpawn setup.
-            Debug.Log($"Entity {EntityId} spawned on worker {SimulationWorker}.");
+            Debug.Log($"Entity {EntityId} spawned on shard {SimulationShardId}.");
         }
 
         public override void OnNetworkTick()
         {
-            // IsServer alone does not identify the worker simulating this object.
+            // IsServer alone does not identify the shard simulating this object.
             if (!HasAuthority) return;
             // Run authoritative simulation here.
         }
 
         public override void OnSimulationAuthorityChanged()
         {
-            Debug.Log($"Worker {SimulationWorker}, epoch {AuthorityEpoch}");
+            // Simulation moved to a different shard; OwnerSession stays unchanged.
+            Debug.Log($"Shard {SimulationShardId}, epoch {AuthorityEpoch}");
+        }
+
+        public override void OnGainedOwnership() => Debug.Log("Local client gained input ownership.");
+        public override void OnLostOwnership() => Debug.Log("Local client lost input ownership.");
+
+        public override void OnOwnershipChanged(SessionId previousOwner, SessionId currentOwner)
+        {
+            // Input ownership (OwnerSession) is distinct from simulation authority (SimulationShardId).
+            Debug.Log($"Owner changed: {previousOwner} -> {currentOwner}");
+        }
+
+        public override void OnNetworkObjectParentChanged(NetworkObject parentNetworkObject)
+        {
+            Debug.Log(parentNetworkObject ? $"Parented to {parentNetworkObject.EntityId}" : "Unparented.");
         }
 
         public override void OnNetworkPreDespawn()

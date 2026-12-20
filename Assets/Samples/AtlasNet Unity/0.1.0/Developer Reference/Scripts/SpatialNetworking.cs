@@ -5,21 +5,22 @@ namespace AtlasNet.Samples.DeveloperReference
 {
     public sealed class SpatialNetworking : NetworkBehaviour
     {
-        // Call on the target replica from the worker simulating the source.
+        // Call on the target replica from the shard simulating the source.
         public void HitFrom(NetworkObject source)
         {
             if (!IsSpawned || !IsServer || !source || !source.HasAuthority ||
                 source.Manager != NetworkManager) return;
 
-            SendAuthorityFrom(source, nameof(ReceiveHitRpc), source.EntityId.Value);
+            SendAuthorityFrom(source, nameof(ReceiveHitRpc), (NetworkObjectReference)source);
         }
 
         [Rpc(SendTo.Authority, InvokePermission = RpcInvokePermission.Server)]
-        private void ReceiveHitRpc(ulong sourceId)
+        private void ReceiveHitRpc(NetworkObjectReference source)
         {
             if (!HasAuthority) return;
-            // Validate game rules here. The source might be outside this worker's interest.
-            Debug.Log($"Hit from {sourceId} on worker {NetworkObject.SimulationWorker}");
+            // Validate game rules here. The source might be outside this shard's interest.
+            bool local = source.TryGet(out var sourceObject, NetworkManager);
+            Debug.Log($"Hit from {source.EntityId} (resident here: {local}) on shard {SimulationShardId}");
         }
 
         public bool CanSimulateHere(AtlasNet.EntityId id) =>

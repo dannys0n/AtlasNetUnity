@@ -13,7 +13,13 @@ description: Select single-process Editor Loopback or the native AtlasNet adapte
 
 With **Editor Loopback** off and **Backend Override** empty, the manager selects the AtlasNet adapter. Set the client address and port before calling `StartClient()`. Use the join link for the Web sample and the native ingress address for the Windows sample. Deployments decide which listeners are reachable.
 
-The native adapter currently leaves `RequestSpawn`, named messages, and `NetworkManager.DisconnectClient` unavailable. The last item refers to the public gameplay API. Closing a connection still goes through AtlasNet's connection lifecycle.
+## Which shard should handle the call?
+
+Use `HasAuthority` on the entity before changing gameplay state. `RequestSpawn` requires an authoritative source. The native adapter currently performs a synchronous spawn on that shard. Named messages support up to 3,900 payload bytes on native and 60 KiB in Editor Loopback. Check `SupportsNamedMessages` for other providers.
+
+Call `DisconnectClient(session, reason)` on the shard simulating the connected player or observer. It revokes subsequent client commands on that actor and asks the client to disconnect. Revocation follows the actor through handoff. Ingress owns socket closure. A client that ignores the notice can stay connected and receive traffic. Loopback ends its single session immediately.
+
+Custom providers can implement `IShardDiagnostics` for region visualization. Omitting it leaves the debug overlay empty and has no effect on authority.
 
 Use `NetworkHide(session)` and `NetworkShow(session)` on an authoritative object to control replica visibility. Validate gameplay permissions independently.
 

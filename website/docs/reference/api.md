@@ -21,7 +21,7 @@ See [backend compatibility](./backends.md) before choosing a startup or messagin
 | `EvaluateConnectionApproval(...)` | Synchronous backend providers call this before admitting a session. |
 | `Stop()` | Stop this local session/role |
 | `Spawn(prefab, position, rotation, owner = default)` | Spawn from a running host or active shard; returns `NetworkObject` |
-| `RequestSpawn(source, prefab, position, rotation, owner = default)` | Backend-dependent spawn request; unavailable on the native adapter |
+| `RequestSpawn(source, prefab, position, rotation, owner = default)` | Spawn from a source simulated by this shard |
 | `Despawn(obj)` | Canonical despawn or eligible authoritative-worker request |
 | `TryGet(id, out obj)` | Look up a **local resident** entity replica |
 | `SpawnedObjects`, `SpawnedCount` | Live local replicas, not every world entity |
@@ -31,7 +31,7 @@ See [backend compatibility](./backends.md) before choosing a startup or messagin
 | `SessionJoined`, `SessionLeft` | Session lifecycle events; not a durable account/reconnect system |
 | `PlayerSpawnPosition` | Optional session-to-position callback for automatic player spawning |
 | `IsRunning`, `IsServer`, `IsClient`, `IsHost`, `IsWorker` | Process/session role state |
-| `LocalWorkerId`, `WorkerCount`, `LocalAuthorityCount`, `GhostCount`, `PendingHandoffCount` | Local-worker diagnostics |
+| `LocalShardId`, `WorkerCount`, `LocalAuthorityCount`, `GhostCount`, `PendingHandoffCount` | Shard diagnostics. Native WorkerCount reports zero when the cluster count is unknown |
 
 Editor Loopback supports pending approval and avatarless joins. Clear `Pending` last on the Unity main thread before the approval timeout. Native shards must decide synchronously and spawn the configured player or observer. The default Unity ingress accepts only the default player payload or reserved spectator marker. It returns a transport error to rejected clients. The detailed policy reason stays on the deciding shard. Treat connection data as untrusted.
 
@@ -41,8 +41,8 @@ See [manager source](https://github.com/dannys0n/AtlasNetUnity/blob/main/Package
 
 | Surface | Common members |
 | --- | --- |
-| `NetworkObject` | `EntityId`, `PrefabId`, `OwnerSession`, `SimulationWorker`, `AuthorityEpoch`, `SynchronizeTransform`, `IsPlayerObject`, `IsLocalPlayer`, `IsGhost`, `IsOwnedByServer`, `IsSpawned`, `IsOwner`, `HasAuthority`, `Manager`, `Despawn()` |
-| `NetworkBehaviour` | `NetworkObject`, `NetworkManager`, `IsSpawned`, `IsPlayerObject`, `IsGhost`, `IsOwnedByServer`, `IsOwner`, `HasAuthority`, `IsServer`, `IsClient`, `IsHost`, `EntityId`, `OwnerSession`, `SimulationWorker`, `AuthorityEpoch` |
+| `NetworkObject` | `EntityId`, `PrefabId`, `OwnerSession`, `SimulationShardId`, `AuthorityEpoch`, `SynchronizeTransform`, `IsPlayerObject`, `IsLocalPlayer`, `IsGhost`, `IsOwnedByServer`, `IsSpawned`, `IsOwner`, `HasAuthority`, `Manager`, `Despawn()` |
+| `NetworkBehaviour` | `NetworkObject`, `NetworkManager`, `IsSpawned`, `IsPlayerObject`, `IsGhost`, `IsOwnedByServer`, `IsOwner`, `HasAuthority`, `IsServer`, `IsClient`, `IsHost`, `EntityId`, `OwnerSession`, `SimulationShardId`, `AuthorityEpoch` |
 | Overridable lifecycle | `OnNetworkSpawn()`, `OnNetworkPostSpawn()` (protected), `OnNetworkPreDespawn()`, `OnNetworkDespawn()`, `OnNetworkTick()`, `OnSimulationAuthorityChanged()` |
 | Protected handoff hooks | `WriteHandoffState(NetWriter)`, `ReadHandoffState(NetReader)` |
 | Protected advanced snapshot hooks | `WriteExtraSnapshot(NetWriter)`, `ReadExtraSnapshot(NetReader)` |
@@ -72,6 +72,13 @@ private void MoveRpc(Vector2 input, float yaw, bool jump) { }
 ```
 
 See [variables](../guides/network-variables.md) for supported types and [RPCs](../guides/rpcs.md) for destinations, special session parameters, and generator constraints.
+
+## Ownership and shard authority
+
+- `OwnerSession` identifies the client that owns a gameplay object. Use `ChangeOwnership(session)` or `RemoveOwnership()` on an authoritative prop. The native player that represents a connection remains bound to that session.
+- `SimulationShardId` identifies the shard simulating the object. `AuthorityEpoch` changes when simulation transfers. Use `HasAuthority` for gameplay checks.
+- `NetworkManager.LocalShardId` identifies the local shard. `IsOriginShard` means it currently owns the origin. A repartition can change this, so persist a claim for one-time world setup.
+- `SimulationWorker`, `LocalWorkerId` and `IsOriginAuthority` remain available for existing projects.
 
 ## Serialization
 

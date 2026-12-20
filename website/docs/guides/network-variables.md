@@ -83,11 +83,13 @@ This fragment demonstrates a writer; remote consumers must apply `aim.Value` to 
 
 For owner-private values, choose `NetworkVariableReadPermission.Owner`. The authoritative worker can still read them to simulate the entity. This is framework replication filtering, not encryption or a complete security boundary.
 
-## Supported types today
+## Collections and custom values
 
-Variable serialization supports `int`, `float`, `bool`, `string`, `Vector3`, and `Quaternion`.
+Use `NetworkList<T>` for ordered items and `NetworkDictionary<TKey, TValue>` for keyed state. Read the initial contents in `OnNetworkSpawn`, then subscribe to `OnListChanged` or `OnDictionaryChanged`. Unsubscribe in `OnNetworkDespawn`. See **Developer Reference → 02 Gameplay snippets → ReplicatedState**.
 
-Arbitrary structs, collections, custom serializers, and even `Vector2` variable values are not currently supported. `Vector2` **is** supported as an RPC payload; the two surfaces are not identical yet.
+Supported values include numeric primitives, booleans, strings, byte arrays, vectors, quaternions, colors, enums, identifiers and network references. Implement `INetworkSerializable` for custom value types. Keep the read and write order identical. See **09 Advanced replication** for an example.
+
+Owner-only fields are excluded from public snapshots, even when the object is server-owned. The native shard sends a private baseline to the current owner and carries full state across migration. Changing ownership cannot retract data that a former owner already received.
 
 ## State is not an event log
 

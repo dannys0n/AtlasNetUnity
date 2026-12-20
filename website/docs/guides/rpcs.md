@@ -130,7 +130,7 @@ Set `Delivery` on the RPC attribute to `RpcDelivery.Reliable` (default), `Unreli
 
 RPC methods must be non-generic instance `void` methods whose names end in `Rpc`. Use unique names rather than overloads, and no `ref`/`out` arguments. The current generator rejects generic RPC behaviours and RPC bodies with exception handlers; keep `try`/`catch` out of the attributed body. If needed, perform that work in an ordinary helper called by it.
 
-Payload types are `int`, `float`, `bool`, `string`, `Vector2`, `Vector3`, and `Quaternion`, plus the special `SessionId` positions described above. Custom structs, entity references, arbitrary objects, and collections are not supported payloads today.
+Use primitive values, Unity vectors and rotations, enums, `NetworkObjectReference`, `NetworkBehaviourReference` or a supported `INetworkSerializable` struct. Resolve references with `TryGet` because a target can leave local interest. See **Developer Reference → 09 Advanced replication** for a custom payload.
 
 Only invoke RPCs after network spawn and before network despawn. Updating code requires matching method signatures and prefab schemas on all participants.
 
