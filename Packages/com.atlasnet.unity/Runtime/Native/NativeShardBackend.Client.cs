@@ -478,10 +478,12 @@ public partial class NativeShardBackend
         if (signal == SnapshotSignal)
         {
             var key = reader.ReadString();
+            bool hasRootPose = !string.IsNullOrEmpty(key);
+            if (!hasRootPose) key = reader.ReadString();
             var owner = reader.ReadSessionId();
             if (scaleInterestSupported && owner != LocalSession && !visibleScaleEntities.Contains(entity)) return;
-            var position = reader.ReadVector3();
-            var rotation = reader.ReadQuaternion();
+            var position = hasRootPose ? reader.ReadVector3() : default;
+            var rotation = hasRootPose ? reader.ReadQuaternion() : Quaternion.identity;
             if (!NativeReplicationSamples.TryReadSnapshotTick(reader.UnreadSpan, out var snapshotTick))
                 throw new IOException("Invalid replica snapshot.");
             using var snapshot = reader.ReadSlice();
@@ -493,6 +495,11 @@ public partial class NativeShardBackend
                     throw new IOException($"AtlasNet server selected unknown prefab {key}.");
                 if (owner != LocalSession && manager.ClientReplicaFilter?.Invoke(prefab, entity, owner) == false)
                     return;
+                if (!hasRootPose)
+                {
+                    position = prefab.transform.position;
+                    rotation = prefab.transform.rotation;
+                }
                 replica = manager.CreateReplica(prefab, entity, owner, position, rotation, worker, epoch, snapshot);
                 AcceptStateSample(entity, SnapshotSignal, 0, sampleTick);
                 foreach (var component in replica.Behaviours) AcceptSnapshotComponent(entity, component, sampleTick);

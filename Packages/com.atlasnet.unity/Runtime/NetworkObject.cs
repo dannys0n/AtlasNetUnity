@@ -10,6 +10,11 @@ namespace AtlasNet
         // Generated from the prefab asset's Unity identity in the editor. This is a
         // lookup key shared by builds, not the runtime identity of a spawned entity.
         [SerializeField, HideInInspector] private string prefabId;
+        [SerializeField, Tooltip("Send the root position and rotation when a native client creates this replica. NetworkTransform channels remain independent.")]
+        private bool synchronizeTransform = true;
+        public bool SynchronizeTransform => synchronizeTransform;
+        public bool IsOwnedByServer => IsSpawned && OwnerSession.Value == 0;
+        public bool IsGhost => IsSpawned && Manager.IsServer && SimulationWorker != Manager.LocalWorkerId;
         private NetworkBehaviour[] behaviours;
         private bool completedSpawn;
         private Rigidbody body;

@@ -610,10 +610,15 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
     {
         using var writer = new NetWriter();
         WriteEntityHeader(writer, obj);
+        // Empty keys are invalid prefab IDs and mark snapshots without a root pose.
+        if (!obj.SynchronizeTransform) writer.Write(string.Empty);
         writer.Write(obj.PrefabId);
         writer.Write(obj.OwnerSession);
-        writer.Write(obj.SimulationPosition);
-        writer.Write(obj.SimulationRotation);
+        if (obj.SynchronizeTransform)
+        {
+            writer.Write(obj.SimulationPosition);
+            writer.Write(obj.SimulationRotation);
+        }
         writer.WriteBytes(manager.CaptureReplicaSnapshot(obj.EntityId, default));
         writer.Write(Tick);
         Publish(obj, SnapshotSignal, writer, recipient, spatialRadius: scaleInterestEnabled ? spatialDeliveryRadius : 0);
