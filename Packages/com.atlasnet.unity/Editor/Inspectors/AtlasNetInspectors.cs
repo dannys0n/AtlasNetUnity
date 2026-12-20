@@ -291,8 +291,9 @@ namespace AtlasNet.Editor
                 AxisRow(syncScale, "scaleAxes", "Scale");
 
                 Heading("Authority");
-                DrawAuthority(syncPosition, syncRotation);
-                if (AnyEnabled(syncScale)) Field("scaleWriter", "Scale Authority");
+                if (AnyEnabled(syncPosition)) Field("positionWriter", "Position");
+                if (AnyEnabled(syncRotation)) Field("rotationWriter", "Rotation");
+                if (AnyEnabled(syncScale)) Field("scaleWriter", "Scale");
 
                 Heading("Thresholds");
                 if (AnyEnabled(syncPosition)) Field("positionThreshold", "Position");
@@ -339,39 +340,6 @@ namespace AtlasNet.Editor
                 if (syncedTransform == null) syncedTransform = ((NetworkTransform)target).transform;
                 if (syncedTransform.TryGetComponent<PredictedBehaviour>(out _))
                     EditorGUILayout.HelpBox("Prediction already synchronizes this transform. Remove NetworkTransform or choose a different target.", MessageType.Warning);
-            }
-        }
-
-        private static readonly string[] AuthorityOptions = { "Server", "Owner", "Separate Position and Rotation" };
-
-        private void DrawAuthority(SerializedProperty syncPosition, SerializedProperty syncRotation)
-        {
-            var position = serializedObject.FindProperty("positionWriter");
-            var rotation = serializedObject.FindProperty("rotationWriter");
-            if (!AnyEnabled(syncPosition) && !AnyEnabled(syncRotation)) return;
-
-            bool mixed = position.hasMultipleDifferentValues || rotation.hasMultipleDifferentValues;
-            int mode = position.intValue == rotation.intValue ? position.intValue : 2;
-            bool previousMixed = EditorGUI.showMixedValue;
-            EditorGUI.showMixedValue = mixed;
-            EditorGUI.BeginChangeCheck();
-            int selected = EditorGUILayout.Popup(new GUIContent("Authority Mode",
-                "Choose who writes the synchronized pose. Separate authority lets position and rotation have different writers."),
-                mode, AuthorityOptions);
-            bool changed = EditorGUI.EndChangeCheck();
-            EditorGUI.showMixedValue = previousMixed;
-
-            if (changed)
-            {
-                position.intValue = selected == 2 ? (int)TransformWriter.Server : selected;
-                rotation.intValue = selected == 2 ? (int)TransformWriter.Owner : selected;
-                mode = selected;
-            }
-
-            if (mode == 2 || (mixed && !changed))
-            {
-                if (AnyEnabled(syncPosition)) EditorGUILayout.PropertyField(position);
-                if (AnyEnabled(syncRotation)) EditorGUILayout.PropertyField(rotation);
             }
         }
 

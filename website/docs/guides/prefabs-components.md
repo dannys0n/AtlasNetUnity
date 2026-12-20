@@ -76,9 +76,9 @@ In Play Mode, the Inspector shows role, tick, tracked entity IDs, local replicas
 
 ## Choose transform writers
 
-`NetworkTransform` synchronizes position and rotation. Set **Authority Mode** to **Server** or **Owner** for one writer. Choose **Separate Position and Rotation** to assign writers individually. **Target** defaults to its own transform; assign a child explicitly if needed.
+Under **Authority** on `NetworkTransform`, choose **Server** or **Owner** independently for **Position**, **Rotation** and **Scale**. Each dropdown appears when its channel is enabled. **Target** defaults to its own transform; assign a child explicitly if needed.
 
-| Setup | Position Writer | Rotation Writer |
+| Setup | Position | Rotation |
 | --- | --- | --- |
 | Client-authoritative movement/root yaw | `Owner` | `Owner` |
 | Server-authoritative movement, owner root yaw | `Server` | `Owner` |

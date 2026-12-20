@@ -20,7 +20,7 @@ Networking does not require inventing a new character motor. It requires choosin
 
 ## Client-authoritative movement
 
-For owner-written movement, the local controller changes from `MonoBehaviour` to `NetworkBehaviour` and gates input/simulation on `IsOwner`. A `NetworkTransform` with **Position Writer = Owner** and **Rotation Writer = Owner** transmits its pose on network ticks.
+For owner-written movement, the local controller changes from `MonoBehaviour` to `NetworkBehaviour` and gates input/simulation on `IsOwner`. A `NetworkTransform` with **Position = Owner** and **Rotation = Owner** transmits its pose on network ticks.
 
 This complete minimal example keeps the baseline movement calculation:
 
@@ -155,7 +155,7 @@ public sealed class ServerMovement : NetworkBehaviour
 }
 ```
 
-Set the root `NetworkTransform` to **Position Writer = Server**, **Rotation Writer = Owner**. Do not attach this and the client movement motor to the same player.
+Set the root `NetworkTransform` to **Position = Server**, **Rotation = Owner**. Do not attach this and the client movement motor to the same player.
 
 Yaw travels with intent to define which direction “forward” meant for that input. Reading a separately arriving ghost rotation could pair movement with a different aim update. Including yaw does not make mouse look server-authoritative; this motor uses yaw for direction, not to overwrite the owner's view.
 
