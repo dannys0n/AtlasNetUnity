@@ -124,8 +124,6 @@ namespace AtlasNet.CodeGen
             if (method.IsStatic || method.IsAbstract || method.HasGenericParameters || method.ReturnType.FullName != "System.Void" ||
                 !method.Name.EndsWith("Rpc", StringComparison.Ordinal) || !method.HasBody)
                 throw new InvalidOperationException($"{method.FullName}: RPCs must be non-generic instance void methods ending in Rpc");
-            if (method.DeclaringType.HasGenericParameters || method.Body.ExceptionHandlers.Count != 0)
-                throw new InvalidOperationException($"{method.FullName}: generic behaviours and try/catch RPC bodies are not supported yet");
             if (attribute.ConstructorArguments.Count != 1)
                 throw new InvalidOperationException($"{method.FullName}: [Rpc] needs one SendTo target");
 
@@ -142,7 +140,7 @@ namespace AtlasNet.CodeGen
             for (int i = 0; i < payloadCount; i++)
             {
                 var parameter = method.Parameters[i + firstPayload];
-                if (parameter.ParameterType.IsByReference || !Supported(parameter.ParameterType.FullName))
+                if (parameter.ParameterType.IsByReference || !Supported(parameter.ParameterType))
                     throw new InvalidOperationException($"{method.FullName}: unsupported RPC parameter {parameter.Name}");
             }
             if (method.Body.Instructions.Count == 0)
@@ -184,8 +182,37 @@ namespace AtlasNet.CodeGen
             method.Body.MaxStackSize = Math.Max(method.Body.MaxStackSize, 8);
         }
 
-        private static bool Supported(string name) => name == "System.Int32" || name == "System.UInt32" || name == "System.UInt64" || name == "System.Single" ||
-            name == "System.Boolean" || name == "System.String" || name == "System.Byte[]" || name == "UnityEngine.Vector2" ||
-            name == "UnityEngine.Vector3" || name == "UnityEngine.Quaternion";
+        private static bool Supported(TypeReference type)
+        {
+            if (type == null || type.IsByReference || type.IsPointer || type.ContainsGenericParameter) return false;
+            string name = type.FullName;
+            if (name == "System.Byte" || name == "System.SByte" || name == "System.Int16" || name == "System.UInt16" ||
+                name == "System.Int32" || name == "System.UInt32" || name == "System.Int64" || name == "System.UInt64" ||
+                name == "System.Single" || name == "System.Double" || name == "System.Boolean" || name == "System.Char" ||
+                name == "System.String" || name == "System.Byte[]" ||
+                name == "UnityEngine.Vector2" || name == "UnityEngine.Vector3" || name == "UnityEngine.Vector4" ||
+                name == "UnityEngine.Quaternion" || name == "UnityEngine.Color" || name == "UnityEngine.Color32" ||
+                name == "AtlasNet.EntityId" || name == "AtlasNet.SessionId" ||
+                name == "AtlasNet.NetworkObjectReference" || name == "AtlasNet.NetworkBehaviourReference")
+                return true;
+
+            TypeDefinition resolved = type.Resolve();
+            if (resolved == null) return false;
+            if (resolved.IsEnum) return true;
+            return ImplementsNetworkSerializable(resolved);
+        }
+
+        private static bool ImplementsNetworkSerializable(TypeDefinition type)
+        {
+            for (TypeDefinition current = type; current != null; current = current.BaseType?.Resolve())
+            {
+                foreach (var iface in current.Interfaces)
+                {
+                    if (iface.InterfaceType.FullName == "AtlasNet.INetworkSerializable")
+                        return type.IsValueType || (!type.IsAbstract && type.Methods.Any(m => m.IsConstructor && !m.IsStatic && m.IsPublic && m.Parameters.Count == 0));
+                }
+            }
+            return false;
+        }
     }
 }

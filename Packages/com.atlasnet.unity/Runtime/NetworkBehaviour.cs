@@ -16,18 +16,21 @@ namespace AtlasNet
     public enum NetworkVariableWritePermission { Server, Owner }
 
     /// <summary>A persistent value. The server keeps its current value for new observers.</summary>
-    public sealed class NetworkVariable<T> : INetworkVariable
+    [Serializable]
+    public sealed class NetworkVariable<T> : INetworkVariableInternal
     {
         private NetworkBehaviour behaviour;
         private ushort id;
-        private T value;
-        public NetworkVariableReadPermission ReadPermission { get; }
-        public NetworkVariableWritePermission WritePermission { get; }
+        [UnityEngine.SerializeField] private T value;
+        [UnityEngine.SerializeField] private NetworkVariableReadPermission readPermission = NetworkVariableReadPermission.Everyone;
+        [UnityEngine.SerializeField] private NetworkVariableWritePermission writePermission = NetworkVariableWritePermission.Server;
+        public NetworkVariableReadPermission ReadPermission => readPermission;
+        public NetworkVariableWritePermission WritePermission => writePermission;
         public T Value
         {
             get
             {
-                if (behaviour != null && behaviour.IsSpawned && ReadPermission == NetworkVariableReadPermission.Owner &&
+                if (behaviour != null && behaviour.IsSpawned && readPermission == NetworkVariableReadPermission.Owner &&
                     !behaviour.HasAuthority && !behaviour.IsOwner)
                     throw new InvalidOperationException($"Only the owner can read {behaviour.GetType().Name} variable {id}");
                 return value;
@@ -46,17 +49,19 @@ namespace AtlasNet
             NetworkVariableWritePermission writePerm = NetworkVariableWritePermission.Server)
         {
             value = initial;
-            ReadPermission = readPerm;
-            WritePermission = writePerm;
+            readPermission = readPerm;
+            writePermission = writePerm;
         }
 
         internal NetworkVariable(NetworkBehaviour behaviour, ushort id, T initial)
         {
             value = initial;
-            ReadPermission = NetworkVariableReadPermission.Everyone;
-            WritePermission = NetworkVariableWritePermission.Server;
+            readPermission = NetworkVariableReadPermission.Everyone;
+            writePermission = NetworkVariableWritePermission.Server;
             Bind(behaviour, id);
         }
+
+        void INetworkVariableInternal.Bind(NetworkBehaviour owner, ushort variableId) => Bind(owner, variableId);
 
         internal void Bind(NetworkBehaviour owner, ushort variableId)
         {
@@ -68,12 +73,12 @@ namespace AtlasNet
 
         public void Set(T next)
         {
-            if (behaviour == null || behaviour.NetworkObject == null)
-                throw new InvalidOperationException("NetworkVariable is not attached to a spawned NetworkBehaviour");
-            bool allowed = WritePermission == NetworkVariableWritePermission.Server
+            if (behaviour == null || behaviour.NetworkObject == null || !behaviour.IsSpawned)
+                throw new InvalidOperationException("Cannot modify NetworkVariable before the NetworkObject is spawned. Initialize it at declaration or modify it in OnNetworkSpawn() or later (not Awake/Start).");
+            bool allowed = writePermission == NetworkVariableWritePermission.Server
                 ? behaviour.HasAuthority : behaviour.IsOwner;
             if (!allowed)
-                throw new InvalidOperationException($"Only {WritePermission} can write {behaviour.GetType().Name} variable {id}");
+                throw new InvalidOperationException($"Only {writePermission} can write {behaviour.GetType().Name} variable {id}");
             if (EqualityComparer<T>.Default.Equals(value, next)) return;
             Apply(next);
             behaviour.NetworkObject.Manager.SendVariable(behaviour, id, this);
@@ -94,8 +99,106 @@ namespace AtlasNet
     /// <summary>Attach to the same GameObject as NetworkObject.</summary>
     public abstract class NetworkBehaviour : UnityEngine.MonoBehaviour
     {
+        private sealed class RpcEntry
+        {
+            public readonly MethodInfo Method;
+            public readonly uint Id;
+            public readonly SendTo SendTo;
+            public readonly RpcDestination Destination;
+            public readonly RpcInvokePermission Permission;
+            public readonly NetworkDelivery Delivery;
+            public readonly bool HasTarget;
+            public readonly bool HasSender;
+            public readonly int FirstPayloadParameter;
+            public readonly int PayloadCount;
+            public readonly Type[] PayloadTypes;
+            public readonly int TotalParameterCount;
+
+            public RpcEntry(MethodInfo method, RpcAttribute attribute)
+            {
+                Method = method;
+                SendTo = attribute.Target;
+                Destination = RpcMethods.DestinationOf(SendTo);
+                Permission = attribute.InvokePermission;
+                Delivery = (NetworkDelivery)attribute.Delivery;
+                Id = RpcMethods.IdOf(method);
+                var parameters = method.GetParameters();
+                TotalParameterCount = parameters.Length;
+                HasTarget = SendTo == SendTo.SpecifiedInParams;
+                HasSender = Destination == RpcDestination.Authority &&
+                    parameters.Length > 0 && parameters[parameters.Length - 1].ParameterType == typeof(SessionId);
+                FirstPayloadParameter = HasTarget ? 1 : 0;
+                PayloadCount = TotalParameterCount - FirstPayloadParameter - (HasSender ? 1 : 0);
+                PayloadTypes = new Type[PayloadCount];
+                for (int i = 0; i < PayloadCount; i++)
+                    PayloadTypes[i] = parameters[i + FirstPayloadParameter].ParameterType;
+            }
+        }
+
+        private sealed class BehaviourTypeSchema
+        {
+            public readonly FieldInfo[] VariableFields;
+            public readonly string[] VariableDeclaringNames;
+            public readonly Dictionary<uint, MethodInfo> RpcMethodsById;
+            public readonly Dictionary<uint, RpcEntry> RpcsById;
+            public readonly Dictionary<string, RpcEntry> RpcsByName;
+
+            public BehaviourTypeSchema(Type type)
+            {
+                var hierarchy = new List<Type>();
+                for (var current = type; current != null && current != typeof(NetworkBehaviour); current = current.BaseType)
+                    hierarchy.Add(current);
+                hierarchy.Reverse();
+
+                var fields = new List<FieldInfo>();
+                var names = new List<string>();
+                foreach (var declaringType in hierarchy)
+                {
+                    var declared = declaringType.GetFields(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                    Array.Sort(declared, (a, b) => string.CompareOrdinal(a.Name, b.Name));
+                    foreach (var field in declared)
+                    {
+                        if (!typeof(INetworkVariable).IsAssignableFrom(field.FieldType)) continue;
+                        fields.Add(field);
+                        names.Add(declaringType.Name);
+                    }
+                }
+                VariableFields = fields.ToArray();
+                VariableDeclaringNames = names.ToArray();
+
+                RpcMethodsById = new Dictionary<uint, MethodInfo>();
+                RpcsById = new Dictionary<uint, RpcEntry>();
+                RpcsByName = new Dictionary<string, RpcEntry>(StringComparer.Ordinal);
+                var seen = new HashSet<MethodInfo>();
+                for (var current = type; current != null && current != typeof(NetworkBehaviour); current = current.BaseType)
+                {
+                    foreach (var method in current.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+                    {
+                        var attribute = method.GetCustomAttribute<RpcAttribute>();
+                        if (attribute == null) continue;
+                        var baseDef = method.GetBaseDefinition();
+                        if (!seen.Add(baseDef)) continue;
+                        RpcMethods.Validate(method, attribute.Target);
+                        var entry = new RpcEntry(method, attribute);
+                        if (RpcsById.ContainsKey(entry.Id))
+                            throw new InvalidOperationException($"RPC ID collision on {type.Name}.{method.Name}");
+                        RpcsById.Add(entry.Id, entry);
+                        RpcMethodsById.Add(entry.Id, method);
+                        // Store null sentinel on overload collision so callers get an ambiguity error.
+                        if (RpcsByName.ContainsKey(method.Name)) RpcsByName[method.Name] = null;
+                        else RpcsByName[method.Name] = entry;
+                    }
+                }
+            }
+        }
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, BehaviourTypeSchema> SchemaCache =
+            new System.Collections.Concurrent.ConcurrentDictionary<Type, BehaviourTypeSchema>();
+
+        private BehaviourTypeSchema schema;
         private readonly Dictionary<ushort, INetworkVariable> variables = new Dictionary<ushort, INetworkVariable>();
-        private readonly Dictionary<uint, MethodInfo> rpcMethods = new Dictionary<uint, MethodInfo>();
+        private Dictionary<uint, MethodInfo> rpcMethods = new Dictionary<uint, MethodInfo>();
+        private bool schemaBound;
         private string pendingRpcBody;
         public NetworkObject NetworkObject { get; private set; }
         public NetworkManager NetworkManager => NetworkObject?.Manager;
@@ -112,7 +215,9 @@ namespace AtlasNet
         public bool IsOwner => NetworkObject != null && NetworkObject.IsOwner;
         public EntityId EntityId => IsSpawned ? NetworkObject.EntityId : default;
         public SessionId OwnerSession => IsSpawned ? NetworkObject.OwnerSession : default;
-        public ulong SimulationWorker => IsSpawned ? NetworkObject.SimulationWorker : default;
+        public ulong SimulationShardId => IsSpawned ? NetworkObject.SimulationShardId : default;
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public ulong SimulationWorker => SimulationShardId;
         public uint AuthorityEpoch => IsSpawned ? NetworkObject.AuthorityEpoch : default;
         /// <summary>Replication slot of this behaviour on its spawned object.</summary>
         public byte BehaviourIndex { get; private set; }
@@ -121,37 +226,47 @@ namespace AtlasNet
         {
             NetworkObject = networkObject;
             BehaviourIndex = index;
-            BindDeclaredVariables();
-            BindRpcMethods();
+            if (schemaBound)
+            {
+                foreach (var pair in variables)
+                    if (pair.Value is INetworkDeltaVariable collection) collection.Bind(this, pair.Key);
+            }
+            if (!schemaBound)
+            {
+                schema = SchemaCache.GetOrAdd(GetType(), t => new BehaviourTypeSchema(t));
+                rpcMethods = schema.RpcMethodsById;
+                BindDeclaredVariables();
+                schemaBound = true;
+            }
         }
 
         private void BindDeclaredVariables()
         {
-            var fields = GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-            Array.Sort(fields, (a, b) => string.CompareOrdinal(a.Name, b.Name));
             ushort id = 1;
-            foreach (var field in fields)
+            var fields = schema.VariableFields;
+            var declaringNames = schema.VariableDeclaringNames;
+            for (int i = 0; i < fields.Length; i++)
             {
-                if (!field.FieldType.IsGenericType || field.FieldType.GetGenericTypeDefinition() != typeof(NetworkVariable<>)) continue;
-                if (field.GetValue(this) is not INetworkVariable variable)
-                    throw new InvalidOperationException($"Initialize NetworkVariable field {GetType().Name}.{field.Name} when declaring it");
+                var field = fields[i];
+                var raw = field.GetValue(this);
+                if (!(raw is INetworkVariable variable))
+                    throw new InvalidOperationException($"Initialize network variable field {declaringNames[i]}.{field.Name} when declaring it");
                 if (variables.ContainsKey(id)) throw new InvalidOperationException($"Duplicate variable ID {id}");
-                field.FieldType.GetMethod("Bind", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(variable, new object[] { this, id });
+                if (variable is INetworkVariableInternal bindable)
+                    bindable.Bind(this, id);
+                else
+                    throw new InvalidOperationException($"Network variable {declaringNames[i]}.{field.Name} must implement INetworkVariableInternal");
                 variables.Add(id++, variable);
             }
         }
 
-        private void BindRpcMethods()
+        private RpcEntry ResolveRpcByName(string name)
         {
-            foreach (var method in GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-            {
-                var target = RpcMethods.TargetOf(method);
-                if (target == null) continue;
-                RpcMethods.Validate(method, target.Value);
-                uint id = RpcMethods.IdOf(method);
-                if (rpcMethods.ContainsKey(id)) throw new InvalidOperationException($"RPC ID collision on {GetType().Name}.{method.Name}");
-                rpcMethods.Add(id, method);
-            }
+            if (schema == null || !schema.RpcsByName.TryGetValue(name, out var entry))
+                return null;
+            if (entry == null)
+                throw new InvalidOperationException($"Overloaded RPC name {name} is ambiguous");
+            return entry;
         }
 
         protected NetworkVariable<T> RegisterVariable<T>(ushort id, T initial)
@@ -172,24 +287,14 @@ namespace AtlasNet
         {
             if (!IsSpawned || source == null || !source.HasAuthority || !NetworkManager.IsServer)
                 throw new InvalidOperationException("A server-authoritative source is required for an entity interaction");
-            MethodInfo match = null;
-            foreach (var method in rpcMethods.Values)
-                if (method.Name == name)
-                {
-                    if (match != null) throw new InvalidOperationException($"Overloaded RPC name {name} is ambiguous");
-                    match = method;
-                }
-            if (match == null || RpcMethods.TargetOf(match) != SendTo.Authority ||
-                match.GetCustomAttribute<RpcAttribute>().InvokePermission != RpcInvokePermission.Server)
+            var entry = ResolveRpcByName(name);
+            if (entry == null || entry.SendTo != SendTo.Authority || entry.Permission != RpcInvokePermission.Server)
                 throw new InvalidOperationException($"{name} must be a server-only authority RPC");
             if (arguments == null) arguments = Array.Empty<object>();
-            var parameters = match.GetParameters();
-            int count = parameters.Length - (parameters.Length > 0 &&
-                parameters[parameters.Length - 1].ParameterType == typeof(SessionId) ? 1 : 0);
-            if (arguments.Length != count) throw new ArgumentException($"{name} expects {count} RPC arguments");
-            NetworkManager.SendAuthorityInteraction(source, this, RpcMethods.IdOf(match), writer =>
+            if (arguments.Length != entry.PayloadCount) throw new ArgumentException($"{name} expects {entry.PayloadCount} RPC arguments");
+            NetworkManager.SendAuthorityInteraction(source, this, entry.Id, writer =>
             {
-                for (int i = 0; i < count; i++) RpcMethods.Write(writer, parameters[i].ParameterType, arguments[i]);
+                for (int i = 0; i < entry.PayloadCount; i++) RpcMethods.Write(writer, entry.PayloadTypes[i], arguments[i]);
             });
         }
 
@@ -198,26 +303,15 @@ namespace AtlasNet
             if (NetworkObject == null || !NetworkObject.IsSpawned)
                 throw new InvalidOperationException($"Cannot send {name} before {GetType().Name} is spawned");
             if (arguments == null) arguments = Array.Empty<object>();
-            MethodInfo match = null;
-            foreach (var method in rpcMethods.Values)
-                if (method.Name == name)
-                {
-                    if (match != null) throw new InvalidOperationException($"Overloaded RPC name {name} is ambiguous");
-                    match = method;
-                }
-            if (match == null) throw new InvalidOperationException($"No [Rpc] method named {name} on {GetType().Name}");
-            SendTo sendTo = RpcMethods.TargetOf(match).Value;
-            if (hasExplicitTarget != (sendTo == SendTo.SpecifiedInParams))
-                throw new InvalidOperationException($"RPC {name} requires {(sendTo == SendTo.SpecifiedInParams ? "an explicit target" : "no explicit target")}");
-            RpcDestination destination = RpcMethods.DestinationOf(sendTo);
-            if (sendTo == SendTo.Owner) target = OwnerSession;
-            var parameters = match.GetParameters();
-            int firstPayloadParameter = sendTo == SendTo.SpecifiedInParams ? 1 : 0;
-            int count = parameters.Length - firstPayloadParameter - (destination == RpcDestination.Authority && parameters.Length > 0 && parameters[parameters.Length - 1].ParameterType == typeof(SessionId) ? 1 : 0);
-            if (arguments.Length != count) throw new ArgumentException($"{name} expects {count} RPC arguments");
-            NetworkObject.Manager.SendRpc(this, destination, target, RpcMethods.IdOf(match), writer =>
+            var entry = ResolveRpcByName(name);
+            if (entry == null) throw new InvalidOperationException($"No [Rpc] method named {name} on {GetType().Name}");
+            if (hasExplicitTarget != entry.HasTarget)
+                throw new InvalidOperationException($"RPC {name} requires {(entry.HasTarget ? "an explicit target" : "no explicit target")}");
+            if (entry.SendTo == SendTo.Owner) target = OwnerSession;
+            if (arguments.Length != entry.PayloadCount) throw new ArgumentException($"{name} expects {entry.PayloadCount} RPC arguments");
+            NetworkObject.Manager.SendRpc(this, entry.Destination, target, entry.Id, writer =>
             {
-                for (int i = 0; i < count; i++) RpcMethods.Write(writer, parameters[i + firstPayloadParameter].ParameterType, arguments[i]);
+                for (int i = 0; i < entry.PayloadCount; i++) RpcMethods.Write(writer, entry.PayloadTypes[i], arguments[i]);
             });
         }
 
@@ -239,6 +333,14 @@ namespace AtlasNet
         public virtual void OnNetworkTick() { }
         /// <summary>Called after a committed worker-authority change for an existing entity.</summary>
         public virtual void OnSimulationAuthorityChanged() { }
+        /// <summary>Called on the client when it gains input ownership of an already-spawned entity.</summary>
+        public virtual void OnGainedOwnership() { }
+        /// <summary>Called on the client when it loses input ownership of an already-spawned entity.</summary>
+        public virtual void OnLostOwnership() { }
+        /// <summary>Called whenever OwnerSession changes on an already-spawned entity. Distinct from simulation authority.</summary>
+        public virtual void OnOwnershipChanged(SessionId previousOwner, SessionId currentOwner) { }
+        /// <summary>Called when this object's networked parent changes.</summary>
+        public virtual void OnNetworkObjectParentChanged(NetworkObject parentNetworkObject) { }
         protected virtual void WriteExtraSnapshot(NetWriter writer) { }
         protected virtual void ReadExtraSnapshot(NetReader reader) { }
         // Reapply client-written channels after a worker handoff snapshot. Server-written
@@ -253,28 +355,41 @@ namespace AtlasNet
 
         internal void ReceiveRpc(uint method, byte[] payload, SessionId sender, RpcDestination destination, SessionId target)
         {
-            if (!rpcMethods.TryGetValue(method, out var handler))
+            if (schema == null || !schema.RpcsById.TryGetValue(method, out var entry))
                 throw new InvalidOperationException($"Unknown RPC {method} on {GetType().Name}; prefab versions may differ");
-            if (RpcMethods.DestinationOf(RpcMethods.TargetOf(handler).Value) != destination)
-                throw new InvalidOperationException($"RPC {handler.Name} cannot be received as {destination}");
-            var parameters = handler.GetParameters();
-            var arguments = new object[parameters.Length];
-            bool hasTarget = RpcMethods.TargetOf(handler) == SendTo.SpecifiedInParams;
-            bool hasSender = destination == RpcDestination.Authority &&
-                parameters.Length > 0 && parameters[parameters.Length - 1].ParameterType == typeof(SessionId);
+            if (entry.Destination != destination)
+                throw new InvalidOperationException($"RPC {entry.Method.Name} cannot be received as {destination}");
+            var arguments = entry.TotalParameterCount == 0 ? Array.Empty<object>() : new object[entry.TotalParameterCount];
             using (var reader = new NetReader(payload))
             {
-                if (hasTarget) arguments[0] = target;
-                int firstPayloadParameter = hasTarget ? 1 : 0;
-                int count = parameters.Length - firstPayloadParameter - (hasSender ? 1 : 0);
-                for (int i = 0; i < count; i++) arguments[i + firstPayloadParameter] = RpcMethods.Read(reader, parameters[i + firstPayloadParameter].ParameterType);
-                if (reader.HasRemaining) throw new InvalidOperationException($"Extra RPC payload for {handler.Name}");
+                if (entry.HasTarget) arguments[0] = target;
+                for (int i = 0; i < entry.PayloadCount; i++)
+                    arguments[i + entry.FirstPayloadParameter] = RpcMethods.Read(reader, entry.PayloadTypes[i]);
+                if (reader.HasRemaining) throw new InvalidOperationException($"Extra RPC payload for {entry.Method.Name}");
             }
-            if (hasSender) arguments[arguments.Length - 1] = sender;
+            if (entry.HasSender) arguments[arguments.Length - 1] = sender;
             string previous = pendingRpcBody;
-            pendingRpcBody = handler.Name;
-            try { handler.Invoke(this, arguments); }
+            pendingRpcBody = entry.Method.Name;
+            try { entry.Method.Invoke(this, arguments); }
             finally { pendingRpcBody = previous; }
+        }
+
+        internal bool HasOwnerOnlyState
+        {
+            get
+            {
+                foreach (var value in variables.Values)
+                    if (value.ReadPermission == NetworkVariableReadPermission.Owner) return true;
+                return false;
+            }
+        }
+
+        internal bool CanReceiveClientRpc(uint method, SessionId sender)
+        {
+            return sender.Value != 0 && sender == OwnerSession && schema != null &&
+                schema.RpcsById.TryGetValue(method, out var rpc) &&
+                rpc.Destination == RpcDestination.Authority &&
+                (rpc.Permission == RpcInvokePermission.Owner || rpc.Permission == RpcInvokePermission.Everyone);
         }
 
         internal void WriteSnapshot(NetWriter writer)
@@ -284,14 +399,15 @@ namespace AtlasNet
 
         internal void WriteSnapshot(NetWriter writer, SessionId reader, bool filterPrivate)
         {
+            bool includePrivate = !filterPrivate || (reader.Value != 0 && reader == OwnerSession);
             ushort count = 0;
             foreach (var pair in variables)
-                if (!filterPrivate || pair.Value.ReadPermission == NetworkVariableReadPermission.Everyone || reader == OwnerSession)
+                if (includePrivate || pair.Value.ReadPermission == NetworkVariableReadPermission.Everyone)
                     count++;
             writer.Write(count);
             foreach (var pair in variables)
             {
-                if (filterPrivate && pair.Value.ReadPermission == NetworkVariableReadPermission.Owner && reader != OwnerSession)
+                if (!includePrivate && pair.Value.ReadPermission == NetworkVariableReadPermission.Owner)
                     continue;
                 writer.Write(pair.Key);
                 using (var valueWriter = new NetWriter())
@@ -376,7 +492,8 @@ namespace AtlasNet
                 throw new InvalidOperationException($"Missing variable {id} on {GetType().Name}");
             using (var reader = new NetReader(payload))
             {
-                variable.Read(reader);
+                if (variable is INetworkDeltaVariable delta) delta.ReadDelta(reader);
+                else variable.Read(reader);
                 if (reader.HasRemaining)
                     throw new InvalidOperationException($"Extra variable data for {GetType().Name} variable {id}");
             }
@@ -394,20 +511,24 @@ namespace AtlasNet
         internal IEnumerable<KeyValuePair<uint, MethodInfo>> RpcSchema => rpcMethods;
 
         public NetworkDelivery GetRpcDelivery(uint id)
-        {if(!rpcMethods.TryGetValue(id,out var method))throw new InvalidOperationException($"Unknown RPC {id}");return (NetworkDelivery)method.GetCustomAttribute<RpcAttribute>().Delivery;}
+        {
+            if (schema == null || !schema.RpcsById.TryGetValue(id, out var entry))
+                throw new InvalidOperationException($"Unknown RPC {id}");
+            return entry.Delivery;
+        }
 
         internal RpcInvokePermission GetRpcPermission(uint id)
         {
-            if (!rpcMethods.TryGetValue(id, out var method))
+            if (schema == null || !schema.RpcsById.TryGetValue(id, out var entry))
                 throw new InvalidOperationException($"Unknown RPC {id} on {GetType().Name}");
-            return method.GetCustomAttribute<RpcAttribute>().InvokePermission;
+            return entry.Permission;
         }
 
         internal RpcDestination GetRpcDestination(uint id)
         {
-            if (!rpcMethods.TryGetValue(id, out var method))
+            if (schema == null || !schema.RpcsById.TryGetValue(id, out var entry))
                 throw new InvalidOperationException($"Unknown RPC {id} on {GetType().Name}");
-            return RpcMethods.DestinationOf(RpcMethods.TargetOf(method).Value);
+            return entry.Destination;
         }
     }
 
@@ -443,9 +564,7 @@ namespace AtlasNet
                 Type type = parameters[i].ParameterType;
                 if (target == SendTo.Authority && i == parameters.Length - 1 && type == typeof(SessionId)) continue;
                 if (target == SendTo.SpecifiedInParams && i == 0) continue;
-                if (type == typeof(int) || type == typeof(uint) || type == typeof(ulong) || type == typeof(float) || type == typeof(bool) ||
-                    type == typeof(string) || type == typeof(byte[]) || type == typeof(UnityEngine.Vector2) ||
-                    type == typeof(UnityEngine.Vector3) || type == typeof(UnityEngine.Quaternion)) continue;
+                if (NetValueCodec.IsSupported(type)) continue;
                 throw new NotSupportedException($"RPC {method.Name} has unsupported parameter {parameters[i].Name} ({type.Name})");
             }
         }
@@ -483,34 +602,8 @@ namespace AtlasNet
             return hash | 0x80000000;
         }
 
-        internal static void Write(NetWriter writer, Type type, object value)
-        {
-            if (type == typeof(int)) writer.Write((int)value);
-            else if (type == typeof(uint)) writer.Write((uint)value);
-            else if (type == typeof(ulong)) writer.Write((ulong)value);
-            else if (type == typeof(float)) writer.Write((float)value);
-            else if (type == typeof(bool)) writer.Write((bool)value);
-            else if (type == typeof(string)) writer.Write((string)value);
-            else if (type == typeof(byte[])) writer.WriteBytes((byte[])value);
-            else if (type == typeof(UnityEngine.Vector2)) { var v = (UnityEngine.Vector2)value; writer.Write(v.x); writer.Write(v.y); }
-            else if (type == typeof(UnityEngine.Vector3)) writer.Write((UnityEngine.Vector3)value);
-            else if (type == typeof(UnityEngine.Quaternion)) writer.Write((UnityEngine.Quaternion)value);
-            else throw new NotSupportedException($"RPC parameter type {type.Name} is not supported");
-        }
+        internal static void Write(NetWriter writer, Type type, object value) => NetValueCodec.Write(writer, type, value);
 
-        internal static object Read(NetReader reader, Type type)
-        {
-            if (type == typeof(int)) return reader.ReadInt();
-            if (type == typeof(uint)) return reader.ReadUInt();
-            if (type == typeof(ulong)) return reader.ReadULong();
-            if (type == typeof(float)) return reader.ReadFloat();
-            if (type == typeof(bool)) return reader.ReadBool();
-            if (type == typeof(string)) return reader.ReadString();
-            if (type == typeof(byte[])) return reader.ReadBytes();
-            if (type == typeof(UnityEngine.Vector2)) return new UnityEngine.Vector2(reader.ReadFloat(), reader.ReadFloat());
-            if (type == typeof(UnityEngine.Vector3)) return reader.ReadVector3();
-            if (type == typeof(UnityEngine.Quaternion)) return reader.ReadQuaternion();
-            throw new NotSupportedException($"RPC parameter type {type.Name} is not supported");
-        }
+        internal static object Read(NetReader reader, Type type) => NetValueCodec.Read(reader, type);
     }
 }
