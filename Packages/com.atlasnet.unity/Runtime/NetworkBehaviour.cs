@@ -100,8 +100,8 @@ namespace AtlasNet
         public NetworkObject NetworkObject { get; private set; }
         public NetworkManager NetworkManager => NetworkObject?.Manager;
         public bool IsSpawned => NetworkObject != null && NetworkObject.IsSpawned;
-        public bool IsServer => NetworkObject != null && NetworkObject.Manager.IsServer;
-        public bool IsClient => NetworkObject != null && NetworkObject.Manager.IsClient;
+        public bool IsServer => NetworkManager != null && NetworkManager.IsServer;
+        public bool IsClient => NetworkManager != null && NetworkManager.IsClient;
         public bool IsHost => IsServer && IsClient;
         internal virtual bool SupportsPredictedPose => false;
         public bool HasAuthority => NetworkObject != null && NetworkObject.HasAuthority;
@@ -110,7 +110,10 @@ namespace AtlasNet
         public bool IsGhost => NetworkObject != null && NetworkObject.IsGhost;
         public bool IsLocalPlayer => NetworkObject != null && NetworkObject.IsLocalPlayer;
         public bool IsOwner => NetworkObject != null && NetworkObject.IsOwner;
-        public SessionId OwnerSession => NetworkObject.OwnerSession;
+        public EntityId EntityId => IsSpawned ? NetworkObject.EntityId : default;
+        public SessionId OwnerSession => IsSpawned ? NetworkObject.OwnerSession : default;
+        public ulong SimulationWorker => IsSpawned ? NetworkObject.SimulationWorker : default;
+        public uint AuthorityEpoch => IsSpawned ? NetworkObject.AuthorityEpoch : default;
         /// <summary>Replication slot of this behaviour on its spawned object.</summary>
         public byte BehaviourIndex { get; private set; }
 
@@ -227,6 +230,11 @@ namespace AtlasNet
         }
 
         public virtual void OnNetworkSpawn() { }
+        /// <summary>Runs after every behaviour on this object has received OnNetworkSpawn.</summary>
+        protected virtual void OnNetworkPostSpawn() { }
+        internal void InvokeNetworkPostSpawn() => OnNetworkPostSpawn();
+        /// <summary>Runs before any behaviour on this object receives OnNetworkDespawn.</summary>
+        public virtual void OnNetworkPreDespawn() { }
         public virtual void OnNetworkDespawn() { }
         public virtual void OnNetworkTick() { }
         /// <summary>Called after a committed worker-authority change for an existing entity.</summary>

@@ -97,7 +97,16 @@ namespace AtlasNet
         internal void CompleteSpawn()
         {
             completedSpawn = true;
-            foreach (var behaviour in behaviours) behaviour.OnNetworkSpawn();
+            foreach (var behaviour in behaviours)
+            {
+                behaviour.OnNetworkSpawn();
+                if (!completedSpawn) return;
+            }
+            foreach (var behaviour in behaviours)
+            {
+                behaviour.InvokeNetworkPostSpawn();
+                if (!completedSpawn) return;
+            }
         }
 
         internal void SetSimulationAuthority(ulong worker, uint epoch)
@@ -171,9 +180,12 @@ namespace AtlasNet
 
         internal void Shutdown()
         {
-            if (behaviours != null)
+            if (completedSpawn)
+            {
+                completedSpawn = false;
+                foreach (var behaviour in behaviours) behaviour.OnNetworkPreDespawn();
                 foreach (var behaviour in behaviours) behaviour.OnNetworkDespawn();
-            completedSpawn = false;
+            }
             Manager = null;
         }
 
