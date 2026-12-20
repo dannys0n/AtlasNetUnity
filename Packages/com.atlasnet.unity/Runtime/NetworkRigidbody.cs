@@ -9,7 +9,7 @@ namespace AtlasNet
     [AddComponentMenu("AtlasNet/Network Rigidbody")]
     [DisallowMultipleComponent]
     [RequireComponent(typeof(NetworkObject), typeof(Rigidbody), typeof(NetworkTransform))]
-    public sealed class NetworkRigidbody : NetworkBehaviour
+    public sealed partial class NetworkRigidbody : NetworkBehaviour
     {
         [SerializeField, Tooltip("Keep replicas kinematic and restore the original body mode on authority gain.")]
         private bool autoUpdateKinematicState = true;
@@ -58,9 +58,12 @@ namespace AtlasNet
         }
 
         public override void OnSimulationAuthorityChanged() => ApplyAuthority();
+        public override void OnOwnershipChanged(SessionId previousOwner, SessionId currentOwner) => ApplyAuthority();
 
         private void ApplyAuthority()
         {
+            EndLease();
+            retryAfter = 0;
             if (body == null) return;
             bool simulate = writer == TransformWriter.Owner ? IsOwner : HasAuthority;
             if (autoUpdateKinematicState) body.isKinematic = !simulate || initialKinematic;
@@ -81,7 +84,7 @@ namespace AtlasNet
         private void OnCollisionStay(Collision collision) => CollectPush(collision);
         private void OnCollisionExit(Collision collision)
         {
-            if (TryRemotePushTarget(collision, out var target))
+            if (TryRemotePushTarget(collision, out var target) && target.partner != this)
                 pushes[target] = (target.NetworkObject.AuthorityEpoch, Vector3.zero);
         }
 
@@ -96,6 +99,7 @@ namespace AtlasNet
 
         private void CollectPush(Collision collision)
         {
+            if (TryDelegate(collision)) return;
             if (!TryRemotePushTarget(collision, out var target)) return;
             // Ask for motion into the contact, never forward a solver correction.
             // Grounded pushes follow the gravity plane so overlap cannot turn a
@@ -119,6 +123,7 @@ namespace AtlasNet
 
         public override void OnNetworkTick()
         {
+            TickLease();
             foreach (var pair in pushes)
                 if (HasAuthority && pair.Key != null && pair.Key.IsSpawned && !pair.Key.HasAuthority &&
                     pair.Key.NetworkObject.AuthorityEpoch == pair.Value.Epoch)
@@ -131,7 +136,7 @@ namespace AtlasNet
         private void ReceiveRemotePushRpc(ulong sourceValue, uint sourceEpoch, uint targetEpoch, Vector3 velocity)
         {
             var sourceId = new EntityId(sourceValue);
-            if (!HasAuthority || !ServerPushBody || OwnerSession.Value != 0 ||
+            if (role == Role.Lent || !HasAuthority || !ServerPushBody || OwnerSession.Value != 0 ||
                 NetworkObject.AuthorityEpoch != targetEpoch || !Finite(velocity) ||
                 !NetworkManager.TryGet(sourceId, out var source) || source.AuthorityEpoch != sourceEpoch ||
                 source.SimulationWorker == NetworkObject.SimulationWorker || source.OwnerSession.Value == 0 ||
@@ -151,7 +156,8 @@ namespace AtlasNet
 
         private void FixedUpdate()
         {
-            if (!IsSpawned || !ServerPushBody || !HasAuthority || OwnerSession.Value != 0)
+            CheckLease();
+            if (role == Role.Lent || !IsSpawned || !ServerPushBody || !HasAuthority || OwnerSession.Value != 0)
             { RestoreIgnoredPushers(); receivedPushes.Clear(); return; }
             for (int i = ignoredPushers.Count - 1; i >= 0; i--)
             {
@@ -209,7 +215,7 @@ namespace AtlasNet
                 if (SamePhysicsWorld(pair.Local, pair.Remote)) Physics.IgnoreCollision(pair.Local, pair.Remote, false);
             ignoredPushers.Clear();
         }
-        private void OnDisable() { RestoreIgnoredPushers(); pushes.Clear(); receivedPushes.Clear(); }
+        private void OnDisable() { EndLease(); RestoreIgnoredPushers(); pushes.Clear(); receivedPushes.Clear(); }
         public override void OnNetworkDespawn()
         {
             OnDisable();
@@ -219,8 +225,8 @@ namespace AtlasNet
 
         protected override void WriteHandoffState(NetWriter writer)
         {
-            handoffVelocity = body.linearVelocity;
-            handoffAngularVelocity = body.angularVelocity;
+            handoffVelocity = role == Role.Lent ? lentVelocity : body.linearVelocity;
+            handoffAngularVelocity = role == Role.Lent ? lentSpin : body.angularVelocity;
             writer.Write(handoffVelocity);
             writer.Write(handoffAngularVelocity);
         }

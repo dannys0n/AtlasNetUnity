@@ -14,7 +14,7 @@ On the same prefab root, add:
 
 Set **both transform writers to Server**. For server physics use **Configure NetworkTransform for Rigidbody** with the position writer set to Server. Both channels must target the root and share a writer.
 
-`NetworkRigidbody` makes non-authoritative copies kinematic. Only the currently authoritative worker runs dynamic physics; clients and worker ghosts follow replicated transforms. It also transfers linear and angular velocity during local handoff. The authoritative body retains its prefab's Rigidbody interpolation setting; remote motion is handled by transform replication.
+`NetworkRigidbody` makes non-authoritative copies kinematic. By default the authoritative worker runs dynamic physics and replicas follow its transforms. It also transfers linear and angular velocity during local handoff. The authoritative body retains its prefab's Rigidbody interpolation setting; remote motion is handled by transform replication.
 
 **Auto Update Kinematic State** follows authority changes. **Auto Set Kinematic On Despawn** parks a pooled body. If you disable automatic updates, restore the desired mode yourself on reuse.
 
@@ -48,7 +48,15 @@ For a physics player, freeze root rotation axes as appropriate for your motor an
 Forces and collision callbacks are not automatically replicated. Workers do not share one deterministic physics simulation. Cross-worker collision gameplay, ghost collider policy, handoff at contact, and lag compensation need explicit design/testing; adding `NetworkRigidbody` does not solve them.
 :::
 
-The separate `PhysicsDemo` is the starting place for observing these constraints.
+## Experimental contact delegation
+
+Enable **Delegate Physics Contacts** in NetworkManager on both native workers. Set **Shard Ghost Halo Radius** to cover the bodies and their travel through the region transfer margin. Both workers need an up-to-date ghost of the other body. Leave this feature off for normal deployments.
+
+Use unparented, dynamic 3D bodies with automatic kinematic updates and server transform writers. A player pushes a server-owned body, or the lower entity ID drives a pair of server-owned bodies. The driver temporarily simulates the other body's ghost. Its owner stays kinematic, receives the pose and velocities and continues publishing authoritative state. Separation, authority changes or expired leases restore normal simulation.
+
+This prototype targets passive props. A script that applies forces only on the owning shard cannot drive a lent body. Collision effects and custom gameplay state do not automatically follow the simulation. Test contact on two workers before using it in gameplay. One driver can borrow up to three server-owned props, including a box resting on another borrowed box on the same lending worker. Each owner grants one lease per prop. A competing player remains on their own worker. Its ghost can block the prop on the simulating worker, so opposing pushes can favor one side under latency. The solver does not combine player forces across workers.
+
+Stack members can transfer at different times. Test for sliding and tipping, especially when the top body is waiting for a grant. The prototype does not provide atomic migration, joint transfer or arbitrary contact graphs.
 
 ## Network an Animator
 

@@ -75,6 +75,8 @@ namespace AtlasNet.Editor
     [CanEditMultipleObjects]
     internal sealed class NetworkManagerEditor : UnityEditor.Editor
     {
+        private bool showAdvanced, showExperimental;
+
 
         public override void OnInspectorGUI()
         {
@@ -125,10 +127,24 @@ namespace AtlasNet.Editor
                 }
 
                 EditorGUILayout.Space();
-                EditorGUILayout.LabelField("AtlasNet Settings", EditorStyles.boldLabel);
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("shardInboxBudgetMs"), new GUIContent("Shard Inbox Budget (ms)", "Soft per-frame limit on the Linux shard, independent of Tick Rate."));
-                var provider = serializedObject.FindProperty("backendProvider");
-                EditorGUILayout.PropertyField(provider, new GUIContent("Backend Override", "Leave empty to use AtlasNet unless Editor Loopback is enabled."));
+                showAdvanced = EditorGUILayout.Foldout(showAdvanced, "Advanced Shard Settings", true);
+                if (showAdvanced)
+                {
+                    using var indent = new EditorGUI.IndentLevelScope();
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("shardInboxBudgetMs"), new GUIContent("Shard Inbox Budget (ms)", "Soft per-frame limit on the Linux shard, independent of Tick Rate."));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("shardGhostHaloRadius"), new GUIContent("Shard Ghost Halo Radius", "Border overlap distance for shard-to-shard ghost replication. Zero disables border ghosts."));
+                    var provider = serializedObject.FindProperty("backendProvider");
+                    EditorGUILayout.PropertyField(provider, new GUIContent("Backend Override", "Leave empty to use AtlasNet unless Editor Loopback is enabled."));
+                }
+                showExperimental = EditorGUILayout.Foldout(showExperimental, "Experimental Physics", true);
+                if (showExperimental)
+                {
+                    using var indent = new EditorGUI.IndentLevelScope();
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("delegatePhysicsContacts"), new GUIContent("Delegate Physics Contacts (Experimental)", "Simulate up to three contacting props with one driver. Requires a positive shard ghost halo."));
+                    if (serializedObject.FindProperty("delegatePhysicsContacts").boolValue &&
+                        serializedObject.FindProperty("shardGhostHaloRadius").floatValue <= 0)
+                        EditorGUILayout.HelpBox("Set Shard Ghost Halo Radius above zero to enable cross-shard contacts.", MessageType.Warning);
+                }
 
                 EditorGUILayout.Space();
                 EditorGUILayout.LabelField("Editor Testing", EditorStyles.boldLabel);
@@ -556,6 +572,34 @@ namespace AtlasNet.Editor
                 else if (!ids.Add(prefab.PrefabId))
                     EditorGUILayout.HelpBox($"Duplicate Prefab ID '{prefab.PrefabId}'. Each registered prefab needs a unique ID.", MessageType.Warning);
             }
+        }
+    }
+
+    [CustomPropertyDrawer(typeof(NetworkVariable<>))]
+    internal sealed class NetworkVariablePropertyDrawer : PropertyDrawer
+    {
+        public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
+        {
+            var value = property.FindPropertyRelative("value");
+            return value != null ? EditorGUI.GetPropertyHeight(value, label, true) : EditorGUIUtility.singleLineHeight;
+        }
+
+        public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
+        {
+            var readPerm = property.FindPropertyRelative("readPermission");
+            var writePerm = property.FindPropertyRelative("writePermission");
+            string permTooltip = readPerm != null && writePerm != null
+                ? $"NetworkVariable (Read: {(NetworkVariableReadPermission)readPerm.enumValueIndex}, Write: {(NetworkVariableWritePermission)writePerm.enumValueIndex})"
+                : "NetworkVariable";
+            var content = new GUIContent(label.text, string.IsNullOrEmpty(label.tooltip) ? permTooltip : label.tooltip + "\n" + permTooltip);
+            var value = property.FindPropertyRelative("value");
+            if (value == null)
+            {
+                EditorGUI.LabelField(position, content, new GUIContent("Not Inspector-serializable"));
+                return;
+            }
+            using (new EditorGUI.DisabledScope(EditorApplication.isPlaying))
+                EditorGUI.PropertyField(position, value, content, true);
         }
     }
 }
