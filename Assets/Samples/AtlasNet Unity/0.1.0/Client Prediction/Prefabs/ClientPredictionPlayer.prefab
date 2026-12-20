@@ -47,9 +47,9 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: a1000000000000000000000000000001, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkObject
-  prefabId:
+  prefabId: GlobalObjectId_V1-1-fe72a7896619df743a519e8e96564d8a-5959614907097908021-0
   synchronizeTransform: 1
 --- !u!143 &6835153915688759165
 CharacterController:
@@ -86,14 +86,14 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 17bd8c624ac4dbf4490b03d8b760794e, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.PredictedCharacterController
   visualRoot: {fileID: 1088883132679258385}
   smoothLocalVisuals: 1
-  correctionSnapDistance: 2
+  correctionSnapDistance: 3
   snapshotIntervalTicks: 1
   interpolateSpectators: 1
-  spectatorBufferTicks: 2
+  spectatorBufferTicks: 3
   snapSpectatorsOnLargeMove: 0
   spectatorSnapDistance: 5
   walkSpeed: 5
@@ -110,7 +110,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: a845b7808e17e0a4ea92fa34e86757e4, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::AtlasNet.Samples.ClientPrediction.PredictionInput
   animator: {fileID: 6484147328864148331}
   motor: {fileID: 6705510041251043685}
@@ -124,7 +124,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: caedc8230d75ceb489644b3b5bfb65d5, type: 3}
-  m_Name:
+  m_Name: 
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkAnimator
   animator: {fileID: 6484147328864148331}
   writer: 1
@@ -197,7 +197,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 5866666021909216657, guid: 0be1d7444707ae8458fdeb0e5739dbae, type: 3}
       propertyPath: m_Controller
-      value:
+      value: 
       objectReference: {fileID: 9100000, guid: 6f19e8cfe98946f89add0af15572f644, type: 2}
     - target: {fileID: 5866666021909216657, guid: 0be1d7444707ae8458fdeb0e5739dbae, type: 3}
       propertyPath: m_CullingMode

@@ -90,10 +90,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.PredictedCharacterController
   visualRoot: {fileID: 1088883132679258385}
   smoothLocalVisuals: 1
-  correctionSnapDistance: 2
+  correctionSnapDistance: 3
   snapshotIntervalTicks: 1
   interpolateSpectators: 1
-  spectatorBufferTicks: 2
+  spectatorBufferTicks: 3
   snapSpectatorsOnLargeMove: 0
   spectatorSnapDistance: 5
   walkSpeed: 5

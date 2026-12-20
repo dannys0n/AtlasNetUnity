@@ -437,6 +437,14 @@ PrefabInstance:
     serializedVersion: 3
     m_TransformParent: {fileID: 1377437594}
     m_Modifications:
+    - target: {fileID: 35741917429898922, guid: b3012513718ce274ab2b362d44346eeb, type: 3}
+      propertyPath: syncScale
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 35741917429898922, guid: b3012513718ce274ab2b362d44346eeb, type: 3}
+      propertyPath: rotationWriter
+      value: 1
+      objectReference: {fileID: 0}
     - target: {fileID: 1159174932276856719, guid: b3012513718ce274ab2b362d44346eeb, type: 3}
       propertyPath: m_LocalPosition.x
       value: 0
