@@ -23,7 +23,7 @@ namespace AtlasNetDemo.Tests
             pendingUnloads.Clear();
             // Failed coroutine assertions must not leave fixture managers/scenes
             // behind and turn a single failure into unrelated scene-name failures.
-            foreach (var manager in Object.FindObjectsByType<NetworkManager>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            foreach (var manager in Object.FindObjectsByType<NetworkManager>(FindObjectsInactive.Include))
                 if (manager.name == "Physics coordinator" || manager.name == "Physics worker" || manager.name == "Physics observer")
                 { manager.Stop(); Object.DestroyImmediate(manager.gameObject); }
             foreach (string name in new[] { "Physics coordinator", "Physics worker", "Physics observer" })

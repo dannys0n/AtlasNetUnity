@@ -329,21 +329,23 @@ namespace AtlasNetDemo.Tests
     {
         internal static int FindAvailablePort()
         {
+            // TCP and UDP have different reserved ranges on Windows. Let TCP
+            // allocate first and keep it bound while probing the same UDP port.
+            System.Net.Sockets.SocketException lastError = null;
             for (int attempt = 0; attempt < 10; attempt++)
             {
-                using var udp = new System.Net.Sockets.UdpClient(0);
-                var endpoint = (System.Net.IPEndPoint)udp.Client.LocalEndPoint;
-                var tcp = new System.Net.Sockets.TcpListener(endpoint);
+                var tcp = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
                 try
                 {
                     tcp.Start();
+                    var endpoint = (System.Net.IPEndPoint)tcp.LocalEndpoint;
+                    using var udp = new System.Net.Sockets.UdpClient(endpoint);
                     return endpoint.Port;
                 }
-                catch (System.Net.Sockets.SocketException) { }
+                catch (System.Net.Sockets.SocketException error) { lastError = error; }
                 finally { tcp.Stop(); }
             }
-
-            throw new InvalidOperationException("Could not find a port available for both test listeners.");
+            throw new InvalidOperationException("Could not find a port available for both test listeners.", lastError);
         }
     }
 

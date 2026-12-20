@@ -1,6 +1,6 @@
 # Manager and packet checks
 
-Use a disposable Unity 6000.6 project with the package installed. Copy AtlasNetSessionChecks.cs into Assets/Editor, then start Unity with these arguments.
+Use a disposable Unity 6000.7 LTS project with the package installed. Copy AtlasNetSessionChecks.cs into Assets/Editor, then start Unity with these arguments.
 
 ```
 -batchmode -projectPath "<project>" -executeMethod AtlasNetSessionChecks.Run -logFile "<log>"

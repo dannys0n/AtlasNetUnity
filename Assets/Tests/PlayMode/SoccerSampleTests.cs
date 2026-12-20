@@ -164,8 +164,7 @@ namespace AtlasNetDemo.Tests
         [TestCase(-50.65f, -32.45f, 1f, 1f)]
         public void HeadlessBotApproachesBlockedBallFromInsidePitch(float x, float z, float inwardX, float inwardZ)
         {
-            var driver = AppDomain.CurrentDomain.GetAssemblies().Select(assembly => assembly.GetType("NativeSoccerLoadDriver"))
-                .FirstOrDefault(type => type != null);
+            var driver = Type.GetType("NativeSoccerLoadDriver, Assembly-CSharp");
             Assert.IsNotNull(driver);
             var steer = driver.GetMethod("Steer", BindingFlags.NonPublic | BindingFlags.Static);
             Assert.IsNotNull(steer);
