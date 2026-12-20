@@ -83,6 +83,7 @@ namespace AtlasNet
         int AddDriver(bool web,bool listen,string address,int port)
         {
             var settings=new NetworkSettings(Allocator.Temp);
+            if (web) settings.WithWebSocketParameters();
             settings.WithFragmentationStageParameters(payloadCapacity:65536);
             settings.WithReliableStageParameters(windowSize:64);
             if(simulatedLoss>0)settings.WithSimulatorStageParameters(maxPacketCount:512,maxPacketSize:2000,packetDropPercentage:simulatedLoss,randomSeed:12345);
@@ -123,7 +124,8 @@ namespace AtlasNet
                 while((connection=driver.Accept())!=default)
                 {
                     var id=new SessionId(nextSession++);
-                    bool web=webDriverId!=0&&driver.GetDriverForConnection(connection).Equals(driver.GetDriver(webDriverId));
+                    // Comparing driver structs walks native safety handles. Read the listener configuration instead.
+                    bool web = driver.GetDriverForConnection(connection).CurrentSettings.TryGet<WebSocketParameter>(out _);
                     AddPeer(id,connection,web);Connected?.Invoke(id);
                 }
             }
