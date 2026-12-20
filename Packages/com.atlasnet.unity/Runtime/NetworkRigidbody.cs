@@ -11,6 +11,10 @@ namespace AtlasNet
     [RequireComponent(typeof(NetworkObject), typeof(Rigidbody), typeof(NetworkTransform))]
     public sealed class NetworkRigidbody : NetworkBehaviour
     {
+        [SerializeField, Tooltip("Keep replicas kinematic and restore the original body mode on authority gain.")]
+        private bool autoUpdateKinematicState = true;
+        [SerializeField, Tooltip("Make the body kinematic when released, including while pooled.")]
+        private bool autoSetKinematicOnDespawn = true;
         private Rigidbody body;
         private TransformWriter writer;
         private bool initialized, simulating;
@@ -40,8 +44,12 @@ namespace AtlasNet
                 throw new InvalidOperationException("NetworkRigidbody requires NetworkTransform to synchronize this object's position and rotation with matching writers");
 
             writer = networkTransform.PositionWriter;
-            initialKinematic = body.isKinematic;
-            initialInterpolation = body.interpolation;
+            if (!initialized)
+            {
+                initialKinematic = body.isKinematic;
+                initialInterpolation = body.interpolation;
+            }
+            simulating = false;
             GetComponentsInChildren(false, bodyColliders);
             foreach (var collider in bodyColliders)
                 if (collider.enabled && !collider.isTrigger && collider.attachedRigidbody == body)
@@ -55,7 +63,7 @@ namespace AtlasNet
         {
             if (body == null) return;
             bool simulate = writer == TransformWriter.Owner ? IsOwner : HasAuthority;
-            body.isKinematic = !simulate || initialKinematic;
+            if (autoUpdateKinematicState) body.isKinematic = !simulate || initialKinematic;
             body.interpolation = simulate ? initialInterpolation : RigidbodyInterpolation.None;
             if (simulate && !body.isKinematic && writer == TransformWriter.Server && (!initialized || !simulating))
             {
@@ -202,7 +210,12 @@ namespace AtlasNet
             ignoredPushers.Clear();
         }
         private void OnDisable() { RestoreIgnoredPushers(); pushes.Clear(); receivedPushes.Clear(); }
-        public override void OnNetworkDespawn() => OnDisable();
+        public override void OnNetworkDespawn()
+        {
+            OnDisable();
+            handoffVelocity = handoffAngularVelocity = Vector3.zero;
+            if (body && autoSetKinematicOnDespawn) body.isKinematic = true;
+        }
 
         protected override void WriteHandoffState(NetWriter writer)
         {
