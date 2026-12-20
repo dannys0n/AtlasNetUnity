@@ -352,7 +352,7 @@ namespace AtlasNetDemo.Tests
                 var local = client.SpawnedObjects.Single(o => o.IsOwner);
                 Assert.IsTrue(local.GetComponent<CharacterController>().enabled);
                 Assert.IsTrue(server.TryGet(local.EntityId, out var initialAuthority));
-                ((Behaviour)local.GetComponent("SoccerPlayer")).enabled = false;
+                ((Behaviour)local.GetComponent("LegacySoccerPlayer")).enabled = false;
                 var motor = local.GetComponent("PredictedSoccerMotor");
                 var setInput = motor.GetType().GetMethod("SetInput");
                 void Drive(Vector2 input) => setInput.Invoke(motor, new object[] { input });

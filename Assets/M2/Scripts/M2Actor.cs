@@ -6,10 +6,10 @@ namespace AtlasNet.M2
 {
     public sealed class M2Actor : NetworkBehaviour
     {
-        SoccerPlayer player;
+        LegacySoccerPlayer player;
         public override void OnNetworkSpawn()
         {
-            player=GetComponent<SoccerPlayer>(); DontDestroyOnLoad(gameObject);
+            player=GetComponent<LegacySoccerPlayer>(); DontDestroyOnLoad(gameObject);
             // Embedded workers share this local presenter. Color relative to the
             // actual viewer, not to whichever replica currently simulates the actor.
             var p=M2Presentation.Instance;

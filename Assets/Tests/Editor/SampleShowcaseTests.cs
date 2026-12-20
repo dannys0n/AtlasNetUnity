@@ -111,6 +111,22 @@ namespace AtlasNetDemo.Tests
                     controller.parameters.Select(parameter => parameter.name));
                 Assert.AreEqual(soccer ? 2 : 1, controller.layers.Length);
                 foreach (var clip in clips) Assert.AreEqual(model, AssetDatabase.GetAssetPath(clip));
+                if (soccer)
+                {
+                    var pose = new SerializedObject(player.GetComponent<NetworkTransform>());
+                    foreach (var axis in new[] { "positionWriter", "rotationWriter" })
+                        Assert.AreEqual((int)TransformWriter.Server, pose.FindProperty(axis).intValue);
+                    foreach (var pair in new[] { ("SoccerSession", "hudPrefab"), ("NativeSoccerLauncher", "remoteManagerPrefab") })
+                    {
+                        var component = manager.GetComponent(pair.Item1);
+                        Assert.IsNotNull(component, pair.Item1);
+                        var prefab = new SerializedObject(component).FindProperty(pair.Item2).objectReferenceValue as Component;
+                        Assert.IsNotNull(prefab, pair.Item2);
+                        StringAssert.StartsWith(root, AssetDatabase.GetAssetPath(prefab));
+                        foreach (var child in prefab.GetComponentsInChildren<Transform>(true))
+                            Assert.Zero(GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(child.gameObject), child.name);
+                    }
+                }
                 if (sceneName == "ClientPrediction")
                 {
                     Assert.AreEqual(animator.transform, player.GetComponent<PredictedCharacterController>().VisualRoot);

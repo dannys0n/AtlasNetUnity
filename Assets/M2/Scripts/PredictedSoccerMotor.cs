@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace AtlasNet.Samples.Soccer
 {
-    [RequireComponent(typeof(CharacterController), typeof(SoccerPlayer))]
+    [RequireComponent(typeof(CharacterController), typeof(LegacySoccerPlayer))]
     public sealed class PredictedSoccerMotor : PredictedBehaviour<PredictedSoccerMotor.Input, PredictedSoccerMotor.State>
     {
         public struct Input : IPredictionData
@@ -17,7 +17,7 @@ namespace AtlasNet.Samples.Soccer
             public void Serialize(PredictionSerializer serializer) { }
         }
 
-        private SoccerPlayer player;
+        private LegacySoccerPlayer player;
         private Vector2 moveInput;
         private SoccerBall touchedBall, previousBall;
 
@@ -28,7 +28,7 @@ namespace AtlasNet.Samples.Soccer
 
         protected override void OnPredictionSpawn()
         {
-            player = GetComponent<SoccerPlayer>();
+            player = GetComponent<LegacySoccerPlayer>();
         }
 
         protected override void OnPredictionDespawn()
@@ -51,7 +51,7 @@ namespace AtlasNet.Samples.Soccer
         {
             Vector2 move = player.AllowMovement ? input.Move : Vector2.zero;
             Vector3 position = transform.position;
-            Vector3 target = position + new Vector3(move.x, 0f, move.y) * (SoccerPlayer.Speed * deltaTime);
+            Vector3 target = position + new Vector3(move.x, 0f, move.y) * (LegacySoccerPlayer.Speed * deltaTime);
             target.x = Mathf.Clamp(target.x, -50.5f, 50.5f);
             target.z = Mathf.Clamp(target.z, -32.3f, 32.3f);
             Vector3 displacement = target - position;

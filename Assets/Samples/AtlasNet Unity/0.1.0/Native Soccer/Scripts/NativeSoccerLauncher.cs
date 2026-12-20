@@ -1,22 +1,25 @@
 using System;
+using System.Net;
+using System.Net.NetworkInformation;
 using AtlasNet;
 using UnityEngine;
 
 [RequireComponent(typeof(NetworkManager))]
 public sealed class NativeSoccerLauncher : MonoBehaviour
 {
+    [Header("Connection")]
     [SerializeField] private WorldBackendProvider backendProvider;
+    [Header("Remote Manager")]
     [SerializeField] private Camera overviewCamera;
     [SerializeField] private Material spectatorRegionMaterial;
     [SerializeField] private string spectatorHttpsJoinUrl;
     [SerializeField] private string spectatorJoinUrl = "http://localhost:8094/";
+    [Tooltip("Show Windows load testing controls in Remote Manager.")]
     [SerializeField] private bool enableLoadClients;
-    private NativeSoccerSpectator spectator;
+    [SerializeField] private SoccerRemoteManager remoteManagerPrefab;
+    private SoccerRemoteManager spectator;
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
-    private NativeSoccerLoadClients loadClients;
     private int autoLoadCount;
-    private bool autoLoadStarted;
-    private float nextLoadReport;
     private NativeSoccerLoadDriver loadDriver;
 #endif
     private Vector3 overviewPosition;
@@ -39,11 +42,7 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
     private void Awake()
     {
         manager = GetComponent<NetworkManager>();
-#if !UNITY_WEBGL || UNITY_EDITOR
-#endif
         showRegions = true;
-        if (TryGetComponent(out AtlasNet.Samples.Soccer.SoccerSession soccer))
-            soccer.UseExternalConnection = true;
         if (overviewCamera)
         {
             overviewPosition = overviewCamera.transform.position;
@@ -148,17 +147,9 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
         string host = address.Trim();
         bool loopback = host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
             (System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip));
-        url.Host = loopback ? AtlasNet.Samples.Soccer.SoccerSession.LanAddress() : host;
+        url.Host = loopback ? LanAddress() : host;
 #endif
         return url.Uri.AbsoluteUri;
-    }
-
-    private void OnDestroy()
-    {
-        spectator?.Dispose();
-#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
-        loadClients?.Dispose();
-#endif
     }
 
     private static void ReleaseBallClaim()
@@ -188,7 +179,7 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
         try
         {
             if (!backendProvider)
-                throw new InvalidOperationException("Assign the real AtlasNet backend provider on Backend Smoke Launcher.");
+                throw new InvalidOperationException("Assign the real AtlasNet backend provider on Native Soccer Launcher.");
 
             if (!server)
             {
@@ -196,8 +187,8 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
                     portNumber < 1 || portNumber > 65535)
                     throw new ArgumentException("Enter an AtlasNet ingress address and a valid port.");
                 manager.ConfigureConnection(address.Trim(), portNumber);
-                if (spectate && !overviewCamera)
-                    throw new InvalidOperationException("This scene has no Soccer spectator camera.");
+                if (spectate && (!overviewCamera || !remoteManagerPrefab))
+                    throw new InvalidOperationException("This scene has no Remote Manager prefab or spectator camera.");
                 manager.ConnectionData = spectate ? NativeShardBackend.SpectatorAdmission : Array.Empty<byte>();
             }
 
@@ -214,7 +205,8 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
                 if (spectate)
                 {
                     overviewCamera.transform.SetPositionAndRotation(overviewPosition, overviewRotation);
-                    spectator = new NativeSoccerSpectator(manager, overviewCamera, spectatorRegionMaterial, ResolveJoinUrl(), spectatorHttpsJoinUrl);
+                    spectator = Instantiate(remoteManagerPrefab, transform);
+                    spectator.Initialize(manager, overviewCamera, spectatorRegionMaterial, ResolveJoinUrl(), spectatorHttpsJoinUrl);
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
                     if (enableLoadClients)
                     {
@@ -222,7 +214,7 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
                         if (TryGetComponent(out AtlasNet.Samples.Soccer.SoccerSession soccer) && soccer.ballPrefab &&
                             soccer.ballPrefab.TryGetComponent(out AtlasNet.Samples.Soccer.SoccerBall ball))
                             radius = ball.ContactRadius;
-                        loadClients = new NativeSoccerLoadClients(address.Trim(), int.Parse(port), manager.TickRate, radius);
+                        spectator.EnableLoadTesting(address.Trim(), int.Parse(port), radius, autoLoadCount);
                     }
 #endif
                 }
@@ -241,25 +233,12 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
     {
 #if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
         loadDriver?.Update();
-        if (!autoLoadStarted && autoLoadCount > 0 && manager.IsConnectedClient && loadClients != null)
-        {
-            autoLoadStarted = true;
-            loadClients.SetTarget(autoLoadCount);
-        }
-        if (loadClients != null && autoLoadCount > 0 && Time.unscaledTime >= nextLoadReport)
-        {
-            nextLoadReport = Time.unscaledTime + 3;
-            Debug.Log(loadClients.Status);
-        }
+
 #endif
         if (spectator != null && !manager.IsRunning)
         {
-            spectator.Dispose();
+            Destroy(spectator.gameObject);
             spectator = null;
-#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
-            loadClients?.Dispose();
-            loadClients = null;
-#endif
         }
         if (overviewCamera && !manager.IsRunning)
             overviewCamera.transform.SetPositionAndRotation(overviewPosition, overviewRotation);
@@ -296,16 +275,6 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
             ball.angularVelocity = Vector3.zero;
             Debug.Log($"Soccer goal fixture placed ball {replica.EntityId.Value}");
             break;
-        }
-    }
-
-    private void LateUpdate()
-    {
-        if (!overviewCamera) return;
-        if (spectator != null)
-        {
-            spectator.Update();
-            return;
         }
     }
 
@@ -352,15 +321,12 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
             if (spectator != null)
             {
                 spectator.DrawControls();
-#if UNITY_EDITOR_WIN || UNITY_STANDALONE_WIN
-                loadClients?.DrawControls(manager.IsConnectedClient);
-#endif
             }
             else
             {
                 GUILayout.Label("WASD to move");
                 showRegions = GUILayout.Toggle(showRegions, "Shard ownership");
-                if (showRegions) DrawRegions();
+
             }
             GUILayout.Space(14);
             if (GUILayout.Button("Disconnect", GUILayout.Height(26))) manager.Stop();
@@ -374,23 +340,25 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
             GUILayout.FlexibleSpace();
             bool wasEnabled = GUI.enabled;
             GUI.enabled = wasEnabled && backendProvider != null;
-            if (GUILayout.Button("Remote Manager", GUILayout.Height(26))) StartSession(false, true);
+            if (remoteManagerPrefab && GUILayout.Button("Remote Manager", GUILayout.Height(26))) StartSession(false, true);
             GUI.enabled = wasEnabled;
             GUILayout.Space(8);
         }
         GUILayout.EndArea();
-        spectator?.DrawJoinCode();
+        if (spectator) spectator.DrawJoinCode();
     }
-    private static void DrawRegions()
+
+    private static string LanAddress()
     {
-        if (NativeShardBackend.DebugRegions.Count == 0) GUILayout.Label("Waiting for shard region data...");
-        foreach (var entry in NativeShardBackend.DebugRegions)
-        {
-            var shape = entry.Value;
-            GUILayout.Label($"Worker {entry.Key} Â· region {shape["id"]} Â· gen {shape["generation"]}");
-            GUILayout.Label($"{shape["min"]?.ToString(Newtonsoft.Json.Formatting.None)} to {shape["max"]?.ToString(Newtonsoft.Json.Formatting.None)}");
-        }
+#if !UNITY_WEBGL || UNITY_EDITOR
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+            if (nic.OperationalStatus == OperationalStatus.Up && nic.NetworkInterfaceType != NetworkInterfaceType.Loopback && nic.GetIPProperties().GatewayAddresses.Count > 0)
+                foreach (var address in nic.GetIPProperties().UnicastAddresses)
+                    if (address.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !IPAddress.IsLoopback(address.Address)) return address.Address.ToString();
+#endif
+        return "127.0.0.1";
     }
+
     internal static void Clip(System.Collections.Generic.List<Vector2> polygon, Vector2 normal, float offset)
     {
         if (polygon.Count == 0) return;

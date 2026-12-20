@@ -4,22 +4,13 @@ using UnityEngine;
 
 namespace AtlasNet.Samples.Soccer
 {
-    // Handles soccer input, team, animation, and ball contact for both movement variants.
-    public sealed class SoccerPlayer : NetworkBehaviour
+    // Handles soccer input, team, animation, and ball contact on the authoritative shard.
+    public class SoccerPlayer : NetworkBehaviour
     {
-        [SerializeField] bool allowMovement = true;
-        public bool AllowMovement => allowMovement;
-        [SerializeField] bool colorByOwnership;
-        SessionId colorViewer;
-        bool hasColorViewer;
-        public void SetColorViewer(SessionId viewer)
-        {
-            colorViewer = viewer; hasColorViewer = true; ApplyTeamColor();
-        }
         public const float Speed = 16f;
         public const float Size = 1.6f * 4f / 3f;
         public Vector3 AttackingGoal => new Vector3(Team == 0 ? 52 : -52, 0, 0);
-        public Vector2 MoveInput { get; private set; }
+        public Vector2 MoveInput { get; protected set; }
         public readonly NetworkVariable<int> TeamIndex = new(-1);
         public int Team => Mathf.Max(0, TeamIndex.Value);
         Renderer[] renderers;
@@ -32,15 +23,12 @@ namespace AtlasNet.Samples.Soccer
                 if (session.Value < owner.Value) index++;
             return index;
         }
-        Rigidbody body;
-        PredictedSoccerMotor predictedMotor;
-        bool ownerSimulation, wasSimulating;
-        bool SimulatesMovement => ownerSimulation ? IsOwner : HasAuthority;
-        Animator animator;
+        bool wasSimulating;
+        protected Rigidbody body;
+        protected virtual bool SimulatesMovement => HasAuthority;
+        protected Animator animator;
         NetworkAnimator networkAnimator;
-        bool OwnerAnimation => networkAnimator.Writer == AnimatorWriter.Owner;
         float inputReceived, nextInput;
-        // Applications may reserve arrow keys for menus/presentation without changing network movement.
         public bool WaveKeyEnabled { get; set; } = true;
         public System.Func<Vector2> KeyboardInput { private get; set; }
         Vector2 lastSent;
@@ -48,8 +36,6 @@ namespace AtlasNet.Samples.Soccer
         public override void OnNetworkSpawn()
         {
             body = GetComponent<Rigidbody>();
-            predictedMotor = GetComponent<PredictedSoccerMotor>();
-            ownerSimulation = !predictedMotor && GetComponent<NetworkTransform>().PositionWriter == TransformWriter.Owner;
             animator = GetComponentInChildren<Animator>();
             networkAnimator = GetComponent<NetworkAnimator>();
             wave = animator.GetComponent<SampleWaveLayer>();
@@ -57,19 +43,17 @@ namespace AtlasNet.Samples.Soccer
             indicator = GetComponent<SoccerNetworkIndicator>();
             TeamIndex.Changed += TeamChanged;
             ApplyAuthority();
-            if (HasAuthority && !colorByOwnership && TeamIndex.Value < 0) TeamIndex.Value = RosterIndex(NetworkManager, OwnerSession) & 1;
+            if (HasAuthority && TeamIndex.Value < 0) TeamIndex.Value = RosterIndex(NetworkManager, OwnerSession) & 1;
             ApplyTeamColor();
         }
         public override void OnNetworkDespawn() => TeamIndex.Changed -= TeamChanged;
         void TeamChanged(int previous, int current) => ApplyTeamColor();
-        void ApplyTeamColor()
+        protected virtual Color TeamColor => Team == 0 ? SoccerSession.Blue : SoccerSession.Orange;
+        protected void ApplyTeamColor()
         {
             if (renderers == null) return;
             var tint = new MaterialPropertyBlock();
-            bool localOwner = hasColorViewer ? colorViewer.Value != 0 && OwnerSession == colorViewer : IsOwner;
-            Color color = colorByOwnership
-                ? (localOwner ? SoccerSession.Orange : SoccerSession.Blue)
-                : (Team == 0 ? SoccerSession.Blue : SoccerSession.Orange);
+            Color color = TeamColor;
             tint.SetColor("_BaseColor", color); tint.SetColor("_Color", color);
             foreach (var renderer in renderers)
                 if (!indicator || renderer != indicator.bodyRenderer) renderer.SetPropertyBlock(tint);
@@ -83,33 +67,32 @@ namespace AtlasNet.Samples.Soccer
             body.isKinematic = !simulate;
             // Local physics interpolation is independent of the network snapshot buffer.
             body.interpolation = simulate ? RigidbodyInterpolation.Interpolate : RigidbodyInterpolation.None;
-            body.detectCollisions = allowMovement && (NetworkManager.IsServer || simulate);
-            if (!allowMovement) body.constraints = RigidbodyConstraints.FreezeAll;
-            // Logical worker changes must not reset a still-controlling owner's body.
-            if (simulate && (!ownerSimulation || !wasSimulating))
-            { body.position = transform.position; body.linearVelocity = new Vector3(MoveInput.x, 0, MoveInput.y) * Speed; }
+            body.detectCollisions = NetworkManager.IsServer || simulate;
+            if (simulate && !wasSimulating)
+            {
+                body.position = transform.position;
+                body.linearVelocity = new Vector3(MoveInput.x, 0, MoveInput.y) * Speed;
+            }
             wasSimulating = simulate;
         }
-        void Update()
+        protected void Update()
         {
-            if (!IsSpawned) return;
-            if (!IsOwner) return;
+            if (!IsSpawned || !IsOwner) return;
             if (WaveKeyEnabled && UnityEngine.Input.GetKeyDown(KeyCode.Space)) RequestWave();
-            if (!allowMovement) return;
             Vector2 input = SoccerStick.Input;
-            if (input.sqrMagnitude < .001f) input = KeyboardInput != null ? KeyboardInput() : new Vector2(UnityEngine.Input.GetAxisRaw("Horizontal"), UnityEngine.Input.GetAxisRaw("Vertical"));
+            if (input.sqrMagnitude < .001f)
+                input = KeyboardInput?.Invoke() ?? new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
             input = Vector2.ClampMagnitude(input, 1);
-            if (predictedMotor)
+            SubmitInput(input);
+        }
+
+        protected virtual void SubmitInput(Vector2 input)
+        {
+            if (Time.unscaledTime >= nextInput || input != lastSent)
             {
-                predictedMotor.SetInput(input);
-            }
-            else if (ownerSimulation)
-            {
-                MoveInput = input; inputReceived = Time.unscaledTime;
-            }
-            else if (Time.unscaledTime >= nextInput || input != lastSent)
-            {
-                SetMoveRpc(input); lastSent = input; nextInput = Time.unscaledTime + 1f / NetworkManager.TickRate;
+                SetMoveRpc(input);
+                lastSent = input;
+                nextInput = Time.unscaledTime + 1f / NetworkManager.TickRate;
             }
         }
         [Rpc(SendTo.Authority, InvokePermission = RpcInvokePermission.Owner, Delivery = RpcDelivery.UnreliableSequenced)]
@@ -117,53 +100,46 @@ namespace AtlasNet.Samples.Soccer
 
         internal void ApplyMoveInput(Vector2 input)
         {
-            if (predictedMotor || ownerSimulation || !HasAuthority || !float.IsFinite(input.x) || !float.IsFinite(input.y)) return;
-            MoveInput = allowMovement ? Vector2.ClampMagnitude(input, 1) : Vector2.zero; inputReceived = Time.unscaledTime;
+            if (!HasAuthority || !float.IsFinite(input.x) || !float.IsFinite(input.y)) return;
+            ApplyLocalInput(input);
+        }
+
+        protected void ApplyLocalInput(Vector2 input)
+        {
+            MoveInput = Vector2.ClampMagnitude(input, 1);
+            inputReceived = Time.unscaledTime;
         }
         internal bool SuppressRemoteContactProbe { get; set; }
 
-        public void RequestWave()
+        public virtual void RequestWave()
         {
             if (!IsSpawned || !IsOwner || wave.IsBusy) return;
-            if (OwnerAnimation) wave.TryWave(networkAnimator); else RequestWaveRpc();
+            if (HasAuthority) Celebrate(); else RequestWaveRpc();
         }
         [Rpc(SendTo.Authority, InvokePermission = RpcInvokePermission.Owner)]
         public void RequestWaveRpc() { Celebrate(); }
 
-        public void Celebrate()
+        public virtual void Celebrate()
         {
-            if (OwnerAnimation)
-            {
-                if (HasAuthority) CelebrateOwnerRpc();
-            }
-            else if (HasAuthority) wave.TryWave(networkAnimator);
+            if (HasAuthority) PlayWave();
         }
-        [Rpc(SendTo.Owner, InvokePermission = RpcInvokePermission.Server)]
-        public void CelebrateOwnerRpc()
-        {
-            if (OwnerAnimation && IsOwner) wave.TryWave(networkAnimator);
-        }
-        void OnCollisionEnter(Collision collision) => TryKick(collision);
-        void OnCollisionStay(Collision collision) => TryKick(collision);
-        void OnCollisionExit(Collision collision)
+        protected void PlayWave() => wave.TryWave(networkAnimator);
+
+        protected void OnCollisionEnter(Collision collision) => TryKick(collision);
+        protected void OnCollisionStay(Collision collision) => TryKick(collision);
+        protected void OnCollisionExit(Collision collision)
         {
             if (collision.collider.TryGetComponent(out SoccerBall ball)) EndBallContact(ball);
         }
         void TryKick(Collision collision)
         {
-            if (!IsSpawned || predictedMotor || !SimulatesMovement) return;
+            if (!IsSpawned || !SimulatesMovement) return;
             if (collision.collider.TryGetComponent(out SoccerBall ball)) TryKickBall(ball, body.position, MoveInput);
         }
 
         internal void EndBallContact(SoccerBall ball)
         {
             if (ball.IsSpawned) kickedBalls.Remove(ball.NetworkObject.EntityId.Value);
-        }
-
-        internal void SetPredictedMovement(Vector2 move)
-        {
-            MoveInput = move;
-            animator.SetFloat("Speed", move.magnitude);
         }
 
         internal void TryKickBall(SoccerBall ball, Vector3 position, Vector2 move)
@@ -173,36 +149,22 @@ namespace AtlasNet.Samples.Soccer
             bool overhead = toward.y > ball.ContactRadius + .65f;
             toward.y = 0;
             if (!overhead && Vector3.Dot(new Vector3(move.x, 0, move.y), toward.normalized) <= .05f) return;
-            ulong id=ball.NetworkObject.EntityId.Value;
-            if (!kickedBalls.TryGetValue(id,out float nextLift))
-            {
-                kickedBalls[id]=Time.unscaledTime+.4f;
-                Kick(ball, position, overhead);
-            }
-            else if(Time.unscaledTime>=nextLift)
-            {
-                kickedBalls[id]=Time.unscaledTime+.4f;
-                Kick(ball, position, true);
-            }
+            ulong id = ball.EntityId.Value;
+            bool continued = kickedBalls.TryGetValue(id, out float nextLift);
+            if (continued && Time.unscaledTime < nextLift) return;
+
+            // The initial contact kicks. Sustained contact only lifts a trapped ball.
+            kickedBalls[id] = Time.unscaledTime + .4f;
+            Kick(ball, position, continued || overhead);
         }
-        void Kick(SoccerBall ball, Vector3 position, bool liftOnly)
+
+        protected virtual void Kick(SoccerBall ball, Vector3 position, bool liftOnly) =>
+            ball.ContactFrom(NetworkObject, position, liftOnly);
+
+        protected void FixedUpdate()
         {
-            if (ownerSimulation) RequestKickRpc(ball.NetworkObject.EntityId.Value, position, liftOnly);
-            else ball.ContactFrom(NetworkObject, position, liftOnly);
-        }
-        [Rpc(SendTo.Authority, InvokePermission = RpcInvokePermission.Owner)]
-        public void RequestKickRpc(ulong ballId, Vector3 position, bool liftOnly)
-        {
-            if (!ownerSimulation || !HasAuthority || !float.IsFinite(position.x) || !float.IsFinite(position.y) || !float.IsFinite(position.z)) return;
-            if ((position - transform.position).sqrMagnitude > 16) return;
-            if (NetworkManager.TryGet(new EntityId(ballId), out var target) && target.TryGetComponent(out SoccerBall ball))
-                ball.ContactFrom(NetworkObject, position, liftOnly);
-        }
-        void FixedUpdate()
-        {
-            if (!IsSpawned || predictedMotor || !SimulatesMovement) return;
+            if (!IsSpawned || !SimulatesMovement) return;
             if (Time.unscaledTime - inputReceived > .25f) MoveInput = Vector2.zero;
-            if (!allowMovement) MoveInput = Vector2.zero;
             Vector3 desired = new Vector3(MoveInput.x, 0, MoveInput.y) * Speed;
             Vector3 pos = body.position;
             if ((pos.x <= -50.5f && desired.x < 0) || (pos.x >= 50.5f && desired.x > 0)) desired.x = 0;

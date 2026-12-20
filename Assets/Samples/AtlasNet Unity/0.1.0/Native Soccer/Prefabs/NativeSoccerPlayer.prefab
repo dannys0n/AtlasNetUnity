@@ -216,8 +216,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 389bdfe22f0dfd64ebc84c209ed9b3e2, type: 3}
   m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::AtlasNet.Samples.Soccer.SoccerPlayer
-  allowMovement: 1
-  colorByOwnership: 0
 --- !u!114 &6074192864757158507
 MonoBehaviour:
   m_ObjectHideFlags: 0

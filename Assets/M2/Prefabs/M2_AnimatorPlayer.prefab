@@ -234,9 +234,9 @@ MonoBehaviour:
   m_GameObject: {fileID: 910212393657016596}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 389bdfe22f0dfd64ebc84c209ed9b3e2, type: 3}
+  m_Script: {fileID: 11500000, guid: 2a83ffa9a38046129fb420dc841254be, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::AtlasNet.Samples.Soccer.SoccerPlayer
+  m_EditorClassIdentifier: Assembly-CSharp::LegacySoccerPlayer
   allowMovement: 0
   colorByOwnership: 1
 --- !u!114 &3721537131010045441

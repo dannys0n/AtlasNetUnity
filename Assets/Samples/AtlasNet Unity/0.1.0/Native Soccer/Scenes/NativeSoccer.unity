@@ -4091,8 +4091,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::AtlasNet.Samples.Soccer.SoccerSession
   manager: {fileID: 1241302807}
   ballPrefab: {fileID: 1734352190790020567, guid: b71814e5ad32c6946b168c01fa5d2eb1, type: 3}
-  webBaseUrl:
-  font: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
+  hudPrefab: {fileID: 407173815250011320, guid: 7505f540ad47bb644b0ded232d9e72d7, type: 3}
 --- !u!114 &1241302807 stripped
 MonoBehaviour:
   m_CorrespondingSourceObject: {fileID: 3833728367039662728, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
@@ -4141,6 +4140,7 @@ MonoBehaviour:
   spectatorRegionMaterial: {fileID: 2100000, guid: dfb48a0933744642af476dce9f936f3d, type: 2}
   spectatorHttpsJoinUrl:
   spectatorJoinUrl: http://localhost:8094/
+  remoteManagerPrefab: {fileID: 8155249339560485301, guid: 400fd10d99e3dfc43a0391abba5fc985, type: 3}
   enableLoadClients: 1
 --- !u!114 &1241302811
 MonoBehaviour:

@@ -43,8 +43,8 @@ namespace AtlasNetDemo.Tests
                 server.PlayerSpawnPosition=s=>new Vector3(-6,0,(s.Value%2==0?-6:6));server.StartServer();worker.StartWorker();udp.StartClient();web.StartClient();
                 yield return Until(()=>server.WorkerCount==2&&udp.IsConnectedClient&&web.IsConnectedClient&&udp.SpawnedCount==2&&web.SpawnedCount==2,"Both native transports join the variant");
                 var local=udp.SpawnedObjects.Single(o=>o.IsOwner);var other=web.SpawnedObjects.Single(o=>o.IsOwner);Vector2 drive=Vector2.right,webDrive=Vector2.zero;
-                var movement=local.GetComponent("SoccerPlayer");movement.GetType().GetProperty("KeyboardInput").SetValue(movement,new Func<Vector2>(()=>drive));
-                var webMovement=other.GetComponent("SoccerPlayer");webMovement.GetType().GetProperty("KeyboardInput").SetValue(webMovement,new Func<Vector2>(()=>webDrive));
+                var movement=local.GetComponent("LegacySoccerPlayer");movement.GetType().GetProperty("KeyboardInput").SetValue(movement,new Func<Vector2>(()=>drive));
+                var webMovement=other.GetComponent("LegacySoccerPlayer");webMovement.GetType().GetProperty("KeyboardInput").SetValue(webMovement,new Func<Vector2>(()=>webDrive));
                 uint epoch=local.AuthorityEpoch;var body=local.GetComponent<Rigidbody>();
                 yield return Until(()=>local.AuthorityEpoch>epoch&&body.position.x>6,"Owner continues moving while its logical worker changes");
                 Assert.IsFalse(body.isKinematic);Assert.That(body.linearVelocity.x,Is.EqualTo(16f).Within(.1f));
