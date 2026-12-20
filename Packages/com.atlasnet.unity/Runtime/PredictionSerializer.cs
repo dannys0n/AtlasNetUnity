@@ -25,5 +25,15 @@ namespace AtlasNet
         public void Serialize(ref Vector2 value) { Serialize(ref value.x); Serialize(ref value.y); }
         public void Serialize(ref Vector3 value) { if (writer != null) writer.Write(value); else value = reader.ReadVector3(); }
         public void Serialize(ref Quaternion value) { if (writer != null) writer.Write(value); else value = reader.ReadQuaternion(); }
+
+        // Aliases matching NetBufferSerializer naming.
+        public void SerializeValue(ref bool value) => Serialize(ref value);
+        public void SerializeValue(ref byte value) => Serialize(ref value);
+        public void SerializeValue(ref int value) => Serialize(ref value);
+        public void SerializeValue(ref uint value) => Serialize(ref value);
+        public void SerializeValue(ref float value) => Serialize(ref value);
+        public void SerializeValue(ref Vector2 value) => Serialize(ref value);
+        public void SerializeValue(ref Vector3 value) => Serialize(ref value);
+        public void SerializeValue(ref Quaternion value) => Serialize(ref value);
     }
 }

@@ -21,6 +21,8 @@ namespace AtlasNet
         private Transform visualRoot;
         [SerializeField, Tooltip("Smooth between simulation ticks and ease out corrections on the visual child.")]
         private bool smoothLocalVisuals = true;
+        [SerializeField, Tooltip("Smooth local visual rotation between simulation ticks. Leave off for instant snap turning; large single-tick flips (>= 89 degrees) always snap.")]
+        private bool smoothLocalRotation;
         [SerializeField, Min(0), Tooltip("Corrections larger than this distance snap the local visual child.")]
         private float correctionSnapDistance = 2f;
 
@@ -36,19 +38,34 @@ namespace AtlasNet
         [SerializeField, Min(0), Tooltip("Distance between consecutive server positions that triggers a spectator snap.")]
         private float spectatorSnapDistance = 5f;
 
+        private const int PredictedCacheSize = 128;
+        private const int MaxConsecutiveUnderrunHoldTicks = 6;
+
+        private struct PredictedFrame
+        {
+            public uint Sequence;
+            public Pose Pose;
+            public TState State;
+            public bool Valid;
+        }
+
         private readonly PredictionTimeline<TInput> timeline = new();
+        private readonly PredictedFrame[] predictedFrames = new PredictedFrame[PredictedCacheSize];
         private readonly BufferedInterpolator<Vector3> remotePositions = new(Vector3.Lerp);
         private readonly BufferedInterpolator<Quaternion> remoteRotations = new(Quaternion.Slerp);
         private Pose receivedPose;
         private Pose previousTickPose;
         private Pose visualLocalPose;
         private Vector3 visualError;
+        private int consecutiveWaitTicks;
         [NonSerialized] private CharacterController cachedController;
+
+        public int LastReplayedTicks { get; private set; }
+        public int ReconciliationCount { get; private set; }
 
         /// <summary>Optional root controller shared by prediction, correction and the movement motor.</summary>
         protected CharacterController MotorController => cachedController != null
             ? cachedController : cachedController = GetComponent<CharacterController>();
-        private Action<TInput> replayInput;
         private uint inputRpc, snapshotRpc;
         private uint lastSnapshotTick, lastSnapshotEpoch, lastPublishedTick;
         private bool initialized, receivedSnapshot, publishNextTick;
@@ -84,6 +101,26 @@ namespace AtlasNet
         protected virtual void OnPredictionSpawn() { }
         protected virtual void OnPredictionDespawn() { }
 
+        /// <summary>Override to customize divergence tolerances or include physics body comparison.</summary>
+        protected virtual bool ShouldReconcile(Pose predictedPose, TState predictedState, Pose serverPose, TState serverState)
+        {
+            if ((predictedPose.position - serverPose.position).sqrMagnitude > 0.000025f) return true;
+            if (Quaternion.Angle(predictedPose.rotation, serverPose.rotation) > 0.25f) return true;
+            return !StatesEqual(predictedState, serverState);
+        }
+
+        protected virtual void OnReconcileStarted(uint acknowledgedSequence) { }
+        protected virtual void OnReconcileFinished(uint acknowledgedSequence, int replayedTicks) { }
+
+        private static bool StatesEqual(TState a, TState b)
+        {
+            using var wa = new NetWriter();
+            using var wb = new NetWriter();
+            WriteData(wa, a);
+            WriteData(wb, b);
+            return wa.ToArray().AsSpan().SequenceEqual(wb.ToArray());
+        }
+
         public sealed override void OnNetworkSpawn()
         {
             if (visualRoot != null && visualRoot.parent != transform)
@@ -97,7 +134,6 @@ namespace AtlasNet
             // Typed method references also keep the handlers reachable in AOT builds.
             inputRpc = RpcMethods.IdOf(((Action<byte[], SessionId>)SubmitPredictionInputRpc).Method);
             snapshotRpc = RpcMethods.IdOf(((Action<byte[]>)PublishPredictionSnapshotRpc).Method);
-            replayInput ??= RunStep;
             timeline.InitializeLocalSequence();
             receivedPose = previousTickPose = RootPose;
             ResetInterpolation(receivedPose);
@@ -109,12 +145,24 @@ namespace AtlasNet
         public sealed override void OnNetworkDespawn()
         {
             RestoreVisual();
+            if (NetworkManager) NetworkManager.ReleasePredictionClock(this);
             initialized = receivedSnapshot = false;
+            consecutiveWaitTicks = 0;
+            LastReplayedTicks = 0;
+            ReconciliationCount = 0;
+            Array.Clear(predictedFrames, 0, predictedFrames.Length);
             timeline.Reset();
             OnPredictionDespawn();
         }
 
         public sealed override void OnSimulationAuthorityChanged()
+        {
+            // A worker change does not change the owning client's simulation role.
+            // Resetting its previous tick pose here skips a fraction of a render frame.
+            if (initialized && !(IsOwner && !IsServer)) RefreshSimulationRole();
+        }
+
+        public sealed override void OnOwnershipChanged(SessionId previousOwner, SessionId currentOwner)
         {
             if (initialized) RefreshSimulationRole();
         }
@@ -145,16 +193,45 @@ namespace AtlasNet
                 RunStep(input);
                 if (!HasAuthority)
                 {
+                    CachePredictedFrame(sequence);
                     SendInput(sequence, input);
                     return;
                 }
             }
             else
             {
-                RunStep(timeline.TryConsume(out var input) ? input : GetMissingInput());
+                var result = timeline.Consume(out var input);
+                if (result == PredictionTimeline<TInput>.ConsumeResult.Consumed)
+                {
+                    consecutiveWaitTicks = 0;
+                    RunStep(input);
+                }
+                else if (result == PredictionTimeline<TInput>.ConsumeResult.MissingInput)
+                {
+                    consecutiveWaitTicks = 0;
+                    RunStep(GetMissingInput());
+                }
+                else
+                {
+                    // Before the first input arrives (spawn settle) or after prolonged silence, step normally.
+                    // During brief start-buffer / jitter waits, hold pose so gravity never double-steps under an old sequence.
+                    if (!timeline.IsStarted || ++consecutiveWaitTicks > MaxConsecutiveUnderrunHoldTicks)
+                        RunStep(GetMissingInput());
+                }
             }
 
             PublishSnapshot();
+        }
+
+        private void CachePredictedFrame(uint sequence)
+        {
+            predictedFrames[sequence % PredictedCacheSize] = new PredictedFrame
+            {
+                Sequence = sequence,
+                Pose = RootPose,
+                State = CaptureReconcileState(),
+                Valid = true
+            };
         }
 
         private void RunStep(TInput input) => SimulateTick(input, 1f / NetworkManager.TickRate);
@@ -208,6 +285,7 @@ namespace AtlasNet
                 payload.Write(NetworkObject.AuthorityEpoch);
                 payload.Write(tick);
                 WriteExtraSnapshot(payload);
+                payload.Write(timeline.BufferSkew);
                 writer.WriteBytes(payload.ToArray());
             });
             lastPublishedTick = tick;
@@ -227,13 +305,18 @@ namespace AtlasNet
             uint sequence = reader.ReadUInt();
             var pose = new Pose(reader.ReadVector3(), reader.ReadQuaternion());
             var state = ReadData<TState>(reader);
+            sbyte bufferSkew = reader.ReadSByte();
             if (reader.HasRemaining) throw new InvalidOperationException("Unexpected data after a prediction snapshot.");
 
             if (!IsOwner && receivedSnapshot && epoch != lastSnapshotEpoch) ResetInterpolation(receivedPose);
             receivedSnapshot = true;
             lastSnapshotEpoch = epoch;
             lastSnapshotTick = tick;
-            if (IsOwner) Reconcile(sequence, pose, state);
+            if (IsOwner)
+            {
+                NetworkManager.UpdatePredictionClock(this, bufferSkew);
+                Reconcile(sequence, pose, state);
+            }
             else
             {
                 timeline.RestoreAcknowledgement(sequence);
@@ -244,11 +327,31 @@ namespace AtlasNet
 
         private void Reconcile(uint sequence, Pose pose, TState state)
         {
+            var cached = predictedFrames[sequence % PredictedCacheSize];
+            if (cached.Valid && cached.Sequence == sequence && !ShouldReconcile(cached.Pose, cached.State, pose, state))
+            {
+                timeline.Acknowledge(sequence);
+                LastReplayedTicks = 0;
+                return;
+            }
+
             Pose before = RootPose;
             RestoreSnapshot(pose, state);
+            OnReconcileStarted(sequence);
             IsReplaying = true;
-            try { timeline.ReplayFrom(sequence, replayInput); }
+            int replayed = 0;
+            try
+            {
+                replayed = timeline.ReplayFrom(sequence, (seq, input) =>
+                {
+                    RunStep(input);
+                    CachePredictedFrame(seq);
+                });
+            }
             finally { IsReplaying = false; }
+            LastReplayedTicks = replayed;
+            ReconciliationCount++;
+            OnReconcileFinished(sequence, replayed);
 
             Vector3 correction = before.position - transform.position;
             float snapDistance = Mathf.Max(0, correctionSnapDistance);
@@ -296,7 +399,9 @@ namespace AtlasNet
 
                 float alpha = NetworkManager.TickInterpolation;
                 Vector3 position = Vector3.Lerp(previousTickPose.position, transform.position, alpha);
-                Quaternion rotation = Quaternion.Slerp(previousTickPose.rotation, transform.rotation, alpha);
+                Quaternion rotation = smoothLocalRotation && Quaternion.Angle(previousTickPose.rotation, transform.rotation) < 89f
+                    ? Quaternion.Slerp(previousTickPose.rotation, transform.rotation, alpha)
+                    : transform.rotation;
                 visualError *= Mathf.Exp(-18 * Time.unscaledDeltaTime);
                 visualRoot.SetPositionAndRotation(
                     position + visualError + rotation * Vector3.Scale(visualLocalPose.position, transform.lossyScale),

@@ -138,6 +138,9 @@ namespace AtlasNet
                 || (rotationAxes.z && Mathf.Abs(Mathf.DeltaAngle(previous.z, current.z)) > threshold);
         }
 
+        private bool IsBorrowedGhost => simulationBody && !simulationBody.isKinematic && NetworkObject.IsGhost &&
+            TryGetComponent<NetworkRigidbody>(out var physics) && physics.Borrowed;
+
         private void Awake() => simulationBody = Target.GetComponent<Rigidbody>();
 
         private void SamplePose(out Vector3 position, out Quaternion rotation)
@@ -241,6 +244,7 @@ namespace AtlasNet
 
         internal void AcceptServerState(byte flags, Vector3 position, Quaternion rotation, Vector3 scale, bool snapPose = false)
         {
+            if (IsBorrowedGhost) return;
             bool applyPosition = syncPosition && (flags & 1) != 0 && !(IsOwner && positionWriter == TransformWriter.Owner);
             bool applyRotation = syncRotation && (flags & 2) != 0 && !(IsOwner && rotationWriter == TransformWriter.Owner);
             bool applyScale = syncScale && (flags & 4) != 0 && !(IsOwner && scaleWriter == TransformWriter.Owner);
@@ -296,6 +300,7 @@ namespace AtlasNet
             Vector3 position = reader.ReadVector3();
             Quaternion rotation = reader.ReadQuaternion();
             Vector3 scale = syncScale ? reader.ReadVector3() : default;
+            if (IsBorrowedGhost) return;
             if (NetworkObject.HasCompletedSpawn && !NetworkManager.IsServer)
             {
                 // Refreshes use the same interpolation and writer rules as live samples.

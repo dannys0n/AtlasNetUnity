@@ -5,8 +5,11 @@ namespace AtlasNet
     /// <summary>Tracks local replay history and the authority's ordered input queue.</summary>
     internal sealed class PredictionTimeline<TInput> where TInput : struct
     {
+        public enum ConsumeResult : byte { Waiting, Consumed, MissingInput }
+
         private const int HistorySize = 128;
         private const int StartBufferTicks = 2;
+        private const int MaxQueuedInputs = 16;
 
         private struct Entry
         {
@@ -23,6 +26,9 @@ namespace AtlasNet
         private bool started;
 
         public uint Acknowledged { get; private set; }
+        public bool IsStarted => started;
+        public int QueuedCount => queuedInputs;
+        public sbyte BufferSkew => !started ? (sbyte)0 : (sbyte)Math.Clamp(queuedInputs - StartBufferTicks, -16, 16);
 
         public void RestoreAcknowledgement(uint sequence) => Acknowledged = sequence;
 
@@ -60,30 +66,42 @@ namespace AtlasNet
             }
             inbox[Slot(sequence)] = new Entry { Sequence = sequence, Input = input, Valid = true };
             queuedInputs++;
+
+            int guard = HistorySize;
+            while (queuedInputs > MaxQueuedInputs && guard-- > 0)
+            {
+                uint oldest = unchecked(++Acknowledged);
+                if (TryGet(inbox, oldest, out _))
+                {
+                    inbox[Slot(oldest)] = default;
+                    queuedInputs--;
+                }
+            }
         }
 
-        public bool TryConsume(out TInput input)
+        public ConsumeResult Consume(out TInput input)
         {
             input = default;
-            if (!started) return false;
+            if (!started) return ConsumeResult.Waiting;
             if (startBuffer > 0)
             {
                 startBuffer--;
-                return false;
+                return ConsumeResult.Waiting;
             }
 
             // Hold the cursor if packets have not arrived yet, including after a worker handoff.
-            if (queuedInputs == 0) return false;
+            if (queuedInputs == 0) return ConsumeResult.Waiting;
 
             uint sequence = unchecked(++Acknowledged);
-            if (!TryGet(inbox, sequence, out input)) return false;
+            if (!TryGet(inbox, sequence, out input)) return ConsumeResult.MissingInput;
             inbox[Slot(sequence)] = default;
             queuedInputs--;
-            return true;
+            return ConsumeResult.Consumed;
         }
 
-        // The caller restores the confirmed simulation state before replaying inputs.
-        public void ReplayFrom(uint sequence, Action<TInput> simulate)
+        public bool TryConsume(out TInput input) => Consume(out input) == ConsumeResult.Consumed;
+
+        public void Acknowledge(uint sequence)
         {
             Acknowledged = sequence;
             int count = Difference(localSequence, sequence);
@@ -91,11 +109,35 @@ namespace AtlasNet
             {
                 localSequence = sequence;
                 Array.Clear(history, 0, history.Length);
-                return;
+            }
+        }
+
+        // The caller restores the confirmed simulation state before replaying inputs.
+        public void ReplayFrom(uint sequence, Action<TInput> simulate)
+            => ReplayFrom(sequence, (_, input) => simulate(input));
+
+        public int ReplayFrom(uint sequence, Action<uint, TInput> simulate)
+        {
+            Acknowledged = sequence;
+            int count = Difference(localSequence, sequence);
+            if (count < 0 || count >= HistorySize)
+            {
+                localSequence = sequence;
+                Array.Clear(history, 0, history.Length);
+                return 0;
             }
 
+            int replayed = 0;
             for (int i = 1; i <= count; i++)
-                if (TryGetLocal(unchecked(sequence + (uint)i), out var input)) simulate(input);
+            {
+                uint seq = unchecked(sequence + (uint)i);
+                if (TryGetLocal(seq, out var input))
+                {
+                    simulate(seq, input);
+                    replayed++;
+                }
+            }
+            return replayed;
         }
 
         public void WriteHandoff(NetWriter writer, Action<NetWriter, TInput> writeInput)
