@@ -203,6 +203,10 @@ namespace AtlasNet.Editor
     {
         public override void OnInspectorGUI()
         {
+            serializedObject.Update();
+            using (new EditorGUI.DisabledScope(EditorApplication.isPlayingOrWillChangePlaymode))
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("synchronizeTransform"));
+            serializedObject.ApplyModifiedProperties();
             if (targets.Length != 1)
             {
                 EditorGUILayout.HelpBox("Prefab identity is generated separately for each prefab asset.", MessageType.Info);
@@ -224,7 +228,11 @@ namespace AtlasNet.Editor
                 EditorGUILayout.TextField("Owner Session", networkObject.IsSpawned ? networkObject.OwnerSession.ToString() : "â€”");
                 EditorGUILayout.TextField("Simulation Worker", networkObject.IsSpawned ? networkObject.SimulationWorker.ToString() : "â€”");
                 EditorGUILayout.LongField("Authority Epoch", networkObject.IsSpawned ? networkObject.AuthorityEpoch : 0);
+                EditorGUILayout.Toggle("Is Player Object", networkObject.IsPlayerObject);
+                EditorGUILayout.Toggle("Is Local Player", networkObject.IsLocalPlayer);
                 EditorGUILayout.Toggle("Is Owner", networkObject.IsOwner);
+                EditorGUILayout.Toggle("Is Owned By Server", networkObject.IsOwnedByServer);
+                EditorGUILayout.Toggle("Is Ghost", networkObject.IsGhost);
                 EditorGUILayout.Toggle("Has Simulation Authority", networkObject.HasAuthority);
                 EditorGUILayout.ObjectField("Network Manager", networkObject.Manager, typeof(NetworkManager), true);
             }
@@ -235,6 +243,8 @@ namespace AtlasNet.Editor
     [CanEditMultipleObjects]
     internal sealed class NetworkTransformEditor : UnityEditor.Editor
     {
+        private bool showAdvanced;
+
         private void AxisRow(SerializedProperty enabled, string name, string label)
         {
             var axes = serializedObject.FindProperty(name);
@@ -289,27 +299,33 @@ namespace AtlasNet.Editor
                 if (AnyEnabled(syncRotation)) Field("rotationThreshold", "Rotation (Degrees)");
                 if (AnyEnabled(syncScale)) Field("scaleThreshold", "Scale");
 
-                Heading("Delivery");
-                Field("sendIntervalTicks", "Send Interval (Ticks)");
-                Field("useUnreliableDeltas", "Use Unreliable Deltas");
-                Field("compactDeltas", "Compact Deltas");
-                Field("useQuaternionCompression", "Use Quaternion Compression");
-                Field("useHalfFloatPrecision", "Use Half Float Precision");
                 Heading("Configurations");
+                Field("useUnreliableDeltas", "Use Unreliable Deltas");
                 Field("inLocalSpace", "In Local Space");
                 Field("interpolate", "Interpolate");
-                if (AnyEnabled(serializedObject.FindProperty("interpolate")))
+                bool interpolate = AnyEnabled(serializedObject.FindProperty("interpolate"));
+                if (interpolate && AnyEnabled(syncPosition)) Field("usePositionSlerp", "Slerp Position");
+
+                showAdvanced = EditorGUILayout.Foldout(showAdvanced, "Advanced", true);
+                if (showAdvanced)
                 {
                     using (new EditorGUI.IndentLevelScope())
                     {
-                        Field("usePositionSlerp", "Slerp Position");
-                        Field("interpolateOwner", "Interpolate Owner");
-                        Field("interpolationBufferTicks", "Interpolation Buffer (Ticks)");
-                        if (AnyEnabled(syncPosition))
+                        Field("sendIntervalTicks", "Send Interval (Ticks)");
+                        Field("compactDeltas", "Compact Deltas");
+                        if (AnyEnabled(syncRotation)) Field("useQuaternionCompression", "Use Quaternion Compression");
+                        if (AnyEnabled(syncPosition) || AnyEnabled(syncScale))
+                            Field("useHalfFloatPrecision", "Use Half Float Precision");
+                        if (interpolate)
                         {
-                            Field("snapOnLargeMove", "Snap on Large Move");
-                            if (AnyEnabled(serializedObject.FindProperty("snapOnLargeMove")))
-                                Field("snapDistance", "Snap Distance");
+                            Field("interpolateOwner", "Interpolate Owner");
+                            Field("interpolationBufferTicks", "Interpolation Buffer (Ticks)");
+                            if (AnyEnabled(syncPosition))
+                            {
+                                Field("snapOnLargeMove", "Snap on Large Move");
+                                if (AnyEnabled(serializedObject.FindProperty("snapOnLargeMove")))
+                                    Field("snapDistance", "Snap Distance");
+                            }
                         }
                     }
                 }
@@ -450,6 +466,8 @@ namespace AtlasNet.Editor
                 DrawPoseSetup((NetworkRigidbody)target);
 
             serializedObject.Update();
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("autoUpdateKinematicState"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("autoSetKinematicOnDespawn"));
             showAdvanced = EditorGUILayout.Foldout(showAdvanced, "Advanced", true);
             if (showAdvanced)
             {
@@ -510,10 +528,41 @@ namespace AtlasNet.Editor
             EditorGUILayout.PropertyField(animator, new GUIContent("Animator"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("writer"), new GUIContent("Authority Mode"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("sendIntervalTicks"), new GUIContent("Send Interval (Ticks)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("synchronizeLayerWeights"));
+            if (!serializedObject.isEditingMultipleObjects)
+                DrawParameters(animator.objectReferenceValue as Animator ?? ((NetworkAnimator)target).GetComponentInChildren<Animator>(true));
             serializedObject.ApplyModifiedProperties();
             if (!serializedObject.isEditingMultipleObjects && animator.objectReferenceValue == null)
                 EditorGUILayout.HelpBox("Assign an Animator, or AtlasNet will search children when this object spawns.", MessageType.Info);
-            EditorGUILayout.HelpBox("Parameters and states are synchronized. Use NetworkAnimator.SetTrigger for transient triggers.", MessageType.None);
+            EditorGUILayout.HelpBox("Use NetworkAnimator.SetTrigger for network triggers. Unchecked parameters stay local. Layer states still synchronize.", MessageType.None);
+        }
+
+        private void DrawParameters(Animator animator)
+        {
+            var runtime = animator ? animator.runtimeAnimatorController : null;
+            while (runtime is AnimatorOverrideController overrides) runtime = overrides.runtimeAnimatorController;
+            var excluded = serializedObject.FindProperty("excludedParameters");
+            if (!(runtime is UnityEditor.Animations.AnimatorController controller))
+            {
+                EditorGUILayout.PropertyField(excluded, true);
+                return;
+            }
+
+            EditorGUILayout.LabelField("Parameters to Synchronize", EditorStyles.boldLabel);
+            foreach (var parameter in controller.parameters)
+            {
+                int index = excluded.arraySize;
+                for (int i = 0; i < excluded.arraySize; i++)
+                    if (excluded.GetArrayElementAtIndex(i).stringValue == parameter.name) { index = i; break; }
+                bool included = index == excluded.arraySize;
+                if (EditorGUILayout.ToggleLeft($"{parameter.name} ({parameter.type})", included) == included) continue;
+                if (included)
+                {
+                    excluded.arraySize++;
+                    excluded.GetArrayElementAtIndex(index).stringValue = parameter.name;
+                }
+                else excluded.DeleteArrayElementAtIndex(index);
+            }
         }
     }
 
