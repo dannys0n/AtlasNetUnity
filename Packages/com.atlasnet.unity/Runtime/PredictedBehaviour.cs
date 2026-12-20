@@ -43,7 +43,11 @@ namespace AtlasNet
         private Pose previousTickPose;
         private Pose visualLocalPose;
         private Vector3 visualError;
-        private CharacterController capsule;
+        [NonSerialized] private CharacterController cachedController;
+
+        /// <summary>Optional root controller shared by prediction, correction and the movement motor.</summary>
+        protected CharacterController MotorController => cachedController != null
+            ? cachedController : cachedController = GetComponent<CharacterController>();
         private Action<TInput> replayInput;
         private uint inputRpc, snapshotRpc;
         private uint lastSnapshotTick, lastSnapshotEpoch, lastPublishedTick;
@@ -82,7 +86,6 @@ namespace AtlasNet
 
         public sealed override void OnNetworkSpawn()
         {
-            capsule = GetComponent<CharacterController>();
             if (visualRoot != null && visualRoot.parent != transform)
             {
                 NetworkManager.Log(LogType.Warning, "The predicted visual root must be a direct child.");
@@ -119,7 +122,7 @@ namespace AtlasNet
         private void RefreshSimulationRole()
         {
             bool simulates = IsOwner || HasAuthority;
-            if (capsule != null) capsule.enabled = simulates;
+            if (MotorController is { } controller) controller.enabled = simulates;
             previousTickPose = RootPose;
             if (!simulates)
             {
@@ -315,7 +318,7 @@ namespace AtlasNet
 
         private void RestoreSnapshot(Pose pose, TState state)
         {
-            if (capsule == null) capsule = GetComponent<CharacterController>();
+            var capsule = MotorController;
             bool wasEnabled = capsule != null && capsule.enabled;
             if (wasEnabled) capsule.enabled = false;
             try

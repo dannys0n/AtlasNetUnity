@@ -17,7 +17,6 @@ namespace AtlasNet.Samples.Soccer
             public void Serialize(PredictionSerializer serializer) { }
         }
 
-        private CharacterController capsule;
         private SoccerPlayer player;
         private Vector2 moveInput;
         private SoccerBall touchedBall, previousBall;
@@ -29,7 +28,6 @@ namespace AtlasNet.Samples.Soccer
 
         protected override void OnPredictionSpawn()
         {
-            capsule = GetComponent<CharacterController>();
             player = GetComponent<SoccerPlayer>();
         }
 
@@ -74,21 +72,21 @@ namespace AtlasNet.Samples.Soccer
 
         private void MoveOnPitch(Vector3 start, Vector3 displacement)
         {
-            Bounds bounds = capsule.bounds;
-            capsule.Move(displacement);
+            Bounds bounds = MotorController.bounds;
+            MotorController.Move(displacement);
             Vector3 moved = transform.position;
             if (moved.y <= start.y) return;
 
-            bounds.Encapsulate(capsule.bounds);
+            bounds.Encapsulate(MotorController.bounds);
             bounds.Expand(2f * SoccerBall.Radius);
             foreach (var obj in NetworkManager.SpawnedObjects)
             {
                 if (!obj.TryGetComponent<SoccerBall>(out _) || !bounds.Contains(obj.transform.position)) continue;
 
                 // The capsule can step up the ball even when its input is horizontal.
-                capsule.enabled = false;
+                MotorController.enabled = false;
                 transform.position = new Vector3(moved.x, start.y, moved.z);
-                capsule.enabled = true;
+                MotorController.enabled = true;
                 return;
             }
         }

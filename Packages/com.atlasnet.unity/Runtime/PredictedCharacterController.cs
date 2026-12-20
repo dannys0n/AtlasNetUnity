@@ -43,7 +43,6 @@ namespace AtlasNet
             }
         }
 
-        private CharacterController capsule;
         private State state;
         private Input currentInput;
 
@@ -59,7 +58,6 @@ namespace AtlasNet
 
         protected override void OnPredictionSpawn()
         {
-            capsule = GetComponent<CharacterController>();
             currentInput.Yaw = transform.eulerAngles.y;
         }
 
@@ -97,7 +95,7 @@ namespace AtlasNet
             var horizontal = transform.rotation * new Vector3(input.Move.x, 0, input.Move.y);
             var velocity = horizontal * (input.Sprint ? sprintSpeed : walkSpeed);
             velocity.y = state.VerticalSpeed;
-            var collisions = capsule.Move(velocity * deltaTime);
+            var collisions = MotorController.Move(velocity * deltaTime);
             state.Grounded = (collisions & CollisionFlags.Below) != 0;
             if ((collisions & CollisionFlags.Above) != 0 && state.VerticalSpeed > 0) state.VerticalSpeed = 0;
         }
