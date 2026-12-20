@@ -12,6 +12,12 @@ namespace AtlasNet.Samples.DeveloperReference
             if (IsOwner) Debug.Log("Enable local input for this object.");
         }
 
+        protected override void OnNetworkPostSpawn()
+        {
+            // Sibling components have finished their own OnNetworkSpawn setup.
+            Debug.Log($"Entity {EntityId} spawned on worker {SimulationWorker}.");
+        }
+
         public override void OnNetworkTick()
         {
             // IsServer alone does not identify the worker simulating this object.
@@ -21,7 +27,12 @@ namespace AtlasNet.Samples.DeveloperReference
 
         public override void OnSimulationAuthorityChanged()
         {
-            Debug.Log($"Worker {NetworkObject.SimulationWorker}, epoch {NetworkObject.AuthorityEpoch}");
+            Debug.Log($"Worker {SimulationWorker}, epoch {AuthorityEpoch}");
+        }
+
+        public override void OnNetworkPreDespawn()
+        {
+            // Read sibling state before any component tears it down.
         }
 
         public override void OnNetworkDespawn()

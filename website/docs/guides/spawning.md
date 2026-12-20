@@ -24,6 +24,17 @@ This fragment assumes `manager` and a registered `NetworkObject pickupPrefab` re
 
 On the native adapter, the call waits for AtlasNet entity registration and can time out. Use it for entity creation. The native adapter currently leaves `RequestSpawn` unavailable.
 
+## Coordinate components on one object
+
+AtlasNet calls each phase on the root's `NetworkBehaviour` components in Inspector order before moving to the next phase.
+
+1. `public override void OnNetworkSpawn()` initializes each component.
+2. `protected override void OnNetworkPostSpawn()` can use state initialized by sibling components. This does not wait for other entities.
+3. `public override void OnNetworkPreDespawn()` can read sibling state before cleanup.
+4. `public override void OnNetworkDespawn()` releases subscriptions and local resources.
+
+Inside these callbacks, read `EntityId`, `OwnerSession`, `SimulationWorker` and `AuthorityEpoch` directly on the behaviour. Outside the spawned lifetime these properties return their default values. Check `IsSpawned` before using them because worker zero is valid. If both Unity and AtlasNet define `EntityId`, use `AtlasNet.EntityId` when declaring a variable explicitly.
+
 ## Despawn the entity
 
 From its authoritative gameplay logic:

@@ -42,8 +42,8 @@ See [manager source](https://github.com/dannys0n/AtlasNetUnity/blob/main/Package
 | Surface | Common members |
 | --- | --- |
 | `NetworkObject` | `EntityId`, `PrefabId`, `OwnerSession`, `SimulationWorker`, `AuthorityEpoch`, `SynchronizeTransform`, `IsPlayerObject`, `IsLocalPlayer`, `IsGhost`, `IsOwnedByServer`, `IsSpawned`, `IsOwner`, `HasAuthority`, `Manager`, `Despawn()` |
-| `NetworkBehaviour` | `NetworkObject`, `NetworkManager`, `IsSpawned`, `IsPlayerObject`, `IsGhost`, `IsOwnedByServer`, `IsOwner`, `HasAuthority`, `IsServer`, `IsClient`, `IsHost`, `OwnerSession` |
-| Public overridable lifecycle | `OnNetworkSpawn()`, `OnNetworkDespawn()`, `OnNetworkTick()`, `OnSimulationAuthorityChanged()` |
+| `NetworkBehaviour` | `NetworkObject`, `NetworkManager`, `IsSpawned`, `IsPlayerObject`, `IsGhost`, `IsOwnedByServer`, `IsOwner`, `HasAuthority`, `IsServer`, `IsClient`, `IsHost`, `EntityId`, `OwnerSession`, `SimulationWorker`, `AuthorityEpoch` |
+| Overridable lifecycle | `OnNetworkSpawn()`, `OnNetworkPostSpawn()` (protected), `OnNetworkPreDespawn()`, `OnNetworkDespawn()`, `OnNetworkTick()`, `OnSimulationAuthorityChanged()` |
 | Protected handoff hooks | `WriteHandoffState(NetWriter)`, `ReadHandoffState(NetReader)` |
 | Protected advanced snapshot hooks | `WriteExtraSnapshot(NetWriter)`, `ReadExtraSnapshot(NetReader)` |
 | Protected cross-entity request helper | `SendAuthorityFrom(NetworkObject source, string name, params object[] arguments)` on the target behaviour |
