@@ -584,7 +584,8 @@ namespace AtlasNet.Editor
             else
             {
                 Append("In Unity Hub, open Installs, select Add modules for this Editor, then install Linux Dedicated Server Build Support and restart Unity.");
-                Application.OpenURL("https://docs.unity.com/en-us/engine/6000.6/manual/platform-specific/dedicated-server/get-started/requirements");
+                var version = Application.unityVersion.Split('.');
+                Application.OpenURL($"https://docs.unity.com/en-us/engine/{version[0]}.{version[1]}/manual/platform-specific/dedicated-server/get-started/requirements");
             }
             Refresh();
         }

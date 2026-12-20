@@ -114,9 +114,7 @@ public partial class NativeShardBackend
         ValidateRegistry();
         manager.ResetConnectionDiagnostics();
         manager.ClientBytesReceived = 0;
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-        simulator = manager.GetComponent<NetworkSimulator>();
-#endif
+        simulator = Debug.isDebugBuild ? manager.GetComponent<NetworkSimulator>() : null;
         var settings = manager.NetworkTransport;
         connectTimeout = settings ? settings.ConnectTimeout : 30;
         idleTimeout = settings ? settings.DisconnectTimeout : 30;
