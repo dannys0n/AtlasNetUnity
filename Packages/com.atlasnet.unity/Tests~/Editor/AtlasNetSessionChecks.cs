@@ -35,9 +35,17 @@ public static class AtlasNetSessionChecks
             AssetDatabase.GenerateUniqueAssetPath("Assets/ProbeAnimator.controller"));
         controller.AddParameter("Shared", AnimatorControllerParameterType.Float);
         controller.AddParameter("Local", AnimatorControllerParameterType.Bool);
+        controller.AddParameter("Driven", AnimatorControllerParameterType.Float);
+        controller.AddParameter("Wave", AnimatorControllerParameterType.Trigger);
         controller.AddLayer("Overlay");
         foreach (var layer in controller.layers) layer.stateMachine.AddState("Idle");
+        var curve = new AnimationClip { name = "Driven" };
+        AnimationUtility.SetEditorCurve(curve, EditorCurveBinding.FloatCurve("", typeof(Animator), "Driven"),
+            AnimationCurve.Linear(0, .25f, 1, .75f));
+        AssetDatabase.AddObjectToAsset(curve, controller);
+        controller.layers[0].stateMachine.defaultState.motion = curve;
         source.AddComponent<Animator>().runtimeAnimatorController = controller;
+        source.AddComponent<NetworkAnimator>();
         AssetDatabase.SaveAssets();
         PrefabUtility.SaveAsPrefabAsset(source, "Assets/ProbeAvatar.prefab");
         Object.DestroyImmediate(source);
@@ -53,7 +61,7 @@ public static class AtlasNetSessionChecks
     static void CheckAnimation(NetworkObject prefab)
     {
         var copy = Object.Instantiate(prefab);
-        var sync = copy.gameObject.AddComponent<NetworkAnimator>();
+        var sync = copy.GetComponent<NetworkAnimator>();
         var settings = new SerializedObject(sync);
         settings.FindProperty("synchronizeLayerWeights").boolValue = true;
         var excluded = settings.FindProperty("excludedParameters");
@@ -66,6 +74,10 @@ public static class AtlasNetSessionChecks
         animator.SetBool("Local", true);
         animator.SetLayerWeight(1, .75f);
         var payload = sync.CaptureState();
+        Require(animator.IsParameterControlledByCurve("Driven") &&
+            !sync.IsParameterSynchronized(Animator.StringToHash("Driven")), "Curve parameter filtering");
+        using (var reader = new NetReader(payload))
+            Require(reader.ReadUShort() == 2, "Only Shared and the layer weight should be captured");
         animator.SetFloat("Shared", 0);
         animator.SetBool("Local", false);
         animator.SetLayerWeight(1, 0);
@@ -157,6 +169,16 @@ public static class AtlasNetSessionChecks
         m.ConnectionApprovalCallback = null;
         m.ConnectionApproval=(id,data)=>data.Length==1 && data[0]==7;
         m.StartHost();
+        var triggers = m.LocalPlayer.GetComponent<NetworkAnimator>();
+        var localAnimator = triggers.GetComponent<Animator>();
+        int wave = Animator.StringToHash("Wave");
+        triggers.SetTrigger("Wave");
+        Require(localAnimator.GetBool(wave), "Set trigger");
+        triggers.ResetTrigger(wave);
+        Require(!localAnimator.GetBool(wave), "Reset by hash");
+        triggers.SetTrigger(wave);
+        triggers.ResetTrigger("Wave");
+        Require(!localAnimator.GetBool(wave), "Reset by name");
         var physics = m.LocalPlayer.GetComponent<NetworkRigidbody>();
         var rigidbody = physics.GetComponent<Rigidbody>();
         Require(!rigidbody.isKinematic && !m.LocalPlayer.IsGhost && !m.LocalPlayer.IsOwnedByServer, "Writer body");
@@ -282,6 +304,17 @@ public static class AtlasNetSessionChecks
         SpawnRemote();
         Require(m.SpawnedCount==1,"Native snapshot");
         var target=m.GetPlayerObject(new SessionId(12));
+        void TriggerPacket(byte code) => Packet(NativeShardBackend.AnimatorSignal, w=>{
+            Header(w);
+            w.Write(target.GetComponent<NetworkAnimator>().BehaviourIndex);
+            using var data = new NetWriter();
+            data.Write((ushort)1); data.Write(wave); data.Write(code); data.Write((byte)0);
+            w.WriteBytes(data.ToArray()); w.Write(3u);
+        });
+        TriggerPacket((byte)AnimatorControllerParameterType.Trigger);
+        Require(target.GetComponent<Animator>().GetBool(wave), "Remote trigger");
+        TriggerPacket(254);
+        Require(!target.GetComponent<Animator>().GetBool(wave), "Remote reset on same tick");
         var receiveOwned=typeof(NativeShardBackend).GetMethod("ReceiveOwnedCommand",internalMethod);
         using var wrongOwner=new NetWriter();
         wrongOwner.Write(11ul);
@@ -328,6 +361,27 @@ public static class AtlasNetSessionChecks
             Header(w); w.Write(string.Empty); w.Write(prefab.PrefabId); w.Write(12ul); w.WriteBytes(snapshot); w.Write(5u);});
         Require(m.SpawnedCount==1 && m.GetPlayerObject(new SessionId(12)).GetComponent<Rigidbody>().isKinematic,
             "Pose-free replica and kinematic receiver");
+        Packet(NativeShardBackend.SnapshotSignal,w=>{
+            w.Write(111ul); w.Write(2ul); w.Write(1u); w.Write(prefab.PrefabId); w.Write(11ul);
+            w.Write(Vector3.zero); w.Write(Quaternion.identity); w.WriteBytes(snapshot); w.Write(6u);});
+        var ownedAnimation = m.LocalPlayer.GetComponent<NetworkAnimator>();
+        var ownerConfig = new SerializedObject(ownedAnimation);
+        ownerConfig.FindProperty("writer").intValue = (int)AnimatorWriter.Owner;
+        ownerConfig.ApplyModifiedPropertiesWithoutUndo();
+        ownedAnimation.SetTrigger(wave);
+        ownedAnimation.ResetTrigger(wave);
+        foreach (byte expected in new byte[] { (byte)AnimatorControllerParameterType.Trigger, 254 })
+        {
+            Require(outgoing.TryDequeue(out var sent), "Missing owner trigger command");
+            using var envelope = new NetReader(sent);
+            envelope.ReadRawBytes(21 + 15);
+            Require(envelope.ReadByte() == ownedAnimation.BehaviourIndex, "Owner animation behaviour");
+            uint method = envelope.ReadUInt();
+            Require(ownedAnimation.GetRpcDelivery(method) == NetworkDelivery.ReliableOrdered, "Trigger delivery");
+            using var args = new NetReader(envelope.ReadBytes());
+            var message = args.ReadBytes();
+            Require(message.Length == 8 && message[6] == expected, "Owner set/reset ordering");
+        }
         AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(prefab.GetComponent<Animator>().runtimeAnimatorController));
         m.Shutdown();
         Debug.Log("ATLASNET_NATIVE_SIGNAL_OK");

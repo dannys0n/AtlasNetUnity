@@ -502,7 +502,7 @@ namespace AtlasNet.Editor
             serializedObject.ApplyModifiedProperties();
             if (!serializedObject.isEditingMultipleObjects && animator.objectReferenceValue == null)
                 EditorGUILayout.HelpBox("Assign an Animator, or AtlasNet will search children when this object spawns.", MessageType.Info);
-            EditorGUILayout.HelpBox("Use NetworkAnimator.SetTrigger for network triggers. Unchecked parameters stay local. Layer states still synchronize.", MessageType.None);
+            EditorGUILayout.HelpBox("Use NetworkAnimator.SetTrigger and ResetTrigger for network triggers. Unchecked and curve-driven parameters stay local. Layer states still synchronize.", MessageType.None);
         }
 
         private void DrawParameters(Animator animator)

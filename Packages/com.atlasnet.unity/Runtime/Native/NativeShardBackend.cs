@@ -768,13 +768,18 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
     public void SendAnimator(NetworkAnimator component, byte[] payload)
     {
         var obj = component.NetworkObject;
+        if (IsClient && component.Writer == AnimatorWriter.Owner && obj.IsOwner)
+        {
+            component.SendOwnerAnimation(payload);
+            return;
+        }
         if (!CanSimulate(obj)) return;
         using var writer = new NetWriter();
         WriteEntityHeader(writer, obj);
         writer.Write(component.BehaviourIndex);
         // Trigger payloads are discrete events. Replicate continuous state as a
         // complete sample so a newer packet can replace an older one safely.
-        bool trigger = payload.Length == 8 && payload[6] == (byte)AnimatorControllerParameterType.Trigger;
+        bool trigger = NetworkAnimator.IsTriggerEvent(payload);
         writer.WriteBytes(trigger ? payload : component.CaptureState());
         writer.Write(Tick);
         Publish(obj, AnimatorSignal, writer, stateStream: !trigger);

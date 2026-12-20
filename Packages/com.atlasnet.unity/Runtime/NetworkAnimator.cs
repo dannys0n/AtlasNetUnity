@@ -21,7 +21,13 @@ namespace AtlasNet
         [SerializeField] private string[] excludedParameters = Array.Empty<string>();
 
         // Reserved parameter record. Ordinary parameter and trigger frames keep their original layout.
+        private const byte ResetTriggerRecord = 254;
         private const byte LayerWeight = 255;
+
+        internal static bool IsTriggerEvent(ReadOnlySpan<byte> payload) =>
+            payload.Length == 8 && payload[0] == 1 && payload[1] == 0 && payload[7] == 0 &&
+            (payload[6] == (byte)AnimatorControllerParameterType.Trigger || payload[6] == ResetTriggerRecord);
+
         private float[] lastWeights;
         private HashSet<int> excluded;
         private void OnValidate() => excluded = null;
@@ -34,7 +40,9 @@ namespace AtlasNet
                 foreach (string parameter in excludedParameters)
                     if (!string.IsNullOrEmpty(parameter)) excluded.Add(Animator.StringToHash(parameter));
             }
-            return !excluded.Contains(hash);
+            // Curve ownership can change as the controller transitions between clips.
+            return !excluded.Contains(hash) &&
+                (!animator || !animator.isInitialized || !animator.IsParameterControlledByCurve(hash));
         }
 
         private readonly Dictionary<int, object> lastValues = new Dictionary<int, object>();
@@ -70,7 +78,12 @@ namespace AtlasNet
                 var changed = new List<AnimatorControllerParameter>();
                 foreach (var parameter in animator.parameters)
                 {
-                    if (parameter.type == AnimatorControllerParameterType.Trigger || !IsParameterSynchronized(parameter.nameHash)) continue;
+                    if (parameter.type == AnimatorControllerParameterType.Trigger) continue;
+                    if (!IsParameterSynchronized(parameter.nameHash))
+                    {
+                        lastValues.Remove(parameter.nameHash);
+                        continue;
+                    }
                     object current = ReadParameter(parameter);
                     if (!lastValues.TryGetValue(parameter.nameHash, out var previous) || !Equals(current, previous))
                     {
@@ -107,24 +120,31 @@ namespace AtlasNet
         /// <summary>Use this for transient trigger events; Animator.SetTrigger alone cannot be sampled reliably.</summary>
         public void SetTrigger(string parameterName) => SetTrigger(Animator.StringToHash(parameterName));
 
-        public void SetTrigger(int hash)
+        public void SetTrigger(int hash) => ChangeTrigger(hash, false);
+
+        /// <summary>Clear a pending trigger. This does not rewind a transition already taken.</summary>
+        public void ResetTrigger(string parameterName) => ResetTrigger(Animator.StringToHash(parameterName));
+        public void ResetTrigger(int hash) => ChangeTrigger(hash, true);
+
+        private void ChangeTrigger(int hash, bool reset)
         {
             if (!IsSpawned) throw new InvalidOperationException("NetworkAnimator is not spawned");
             if (writer == AnimatorWriter.Server ? !HasAuthority : !IsOwner)
-                throw new InvalidOperationException("Only the configured Animator writer can set a network trigger");
+                throw new InvalidOperationException("Only the configured Animator writer can change a network trigger");
             EnsureAnimator();
             bool found = false;
             foreach (var parameter in animator.parameters)
                 if (parameter.nameHash == hash && parameter.type == AnimatorControllerParameterType.Trigger)
                     found = true;
             if (!found) throw new ArgumentException($"Animator has no trigger with hash {hash}", nameof(hash));
-            animator.SetTrigger(hash);
+            if (reset) animator.ResetTrigger(hash);
+            else animator.SetTrigger(hash);
             if (!IsParameterSynchronized(hash)) return;
             using (var payload = new NetWriter())
             {
                 payload.Write((ushort)1);
                 payload.Write(hash);
-                payload.Write((byte)AnimatorControllerParameterType.Trigger);
+                payload.Write(reset ? ResetTriggerRecord : (byte)AnimatorControllerParameterType.Trigger);
                 payload.Write((byte)0);
                 NetworkManager.SendAnimator(this, payload.ToArray());
             }
@@ -179,6 +199,15 @@ namespace AtlasNet
             if (ownerWritten) ReadExtraSnapshot(reader);
         }
 
+        internal void SendOwnerAnimation(byte[] payload) => SendRpc(nameof(SubmitAnimationRpc), payload);
+
+        [Rpc(SendTo.Authority, InvokePermission = RpcInvokePermission.Owner)]
+        private void SubmitAnimationRpc(byte[] payload, SessionId sender)
+        {
+            if (!HasAuthority || !AcceptOwnerState(sender, payload)) return;
+            NetworkManager.SendAnimator(this, payload);
+        }
+
         internal bool AcceptOwnerState(SessionId sender, byte[] payload)
         {
             if (writer != AnimatorWriter.Owner || sender.Value == 0 || sender != OwnerSession) return false;
@@ -208,7 +237,9 @@ namespace AtlasNet
             for (int i = 0; i < count; i++)
             {
                 int hash = reader.ReadInt();
-                var type = (AnimatorControllerParameterType)reader.ReadByte();
+                byte record = reader.ReadByte();
+                bool reset = record == ResetTriggerRecord;
+                var type = reset ? AnimatorControllerParameterType.Trigger : (AnimatorControllerParameterType)record;
                 if ((byte)type == LayerWeight)
                 {
                     float weight = reader.ReadFloat();
@@ -228,7 +259,11 @@ namespace AtlasNet
                     case AnimatorControllerParameterType.Float: { float value = reader.ReadFloat(); if (known) animator.SetFloat(hash, value); break; }
                     case AnimatorControllerParameterType.Trigger:
                         if (snapshot) throw new InvalidOperationException("A persistent animation snapshot cannot contain triggers.");
-                        if (known) animator.SetTrigger(hash);
+                        if (known)
+                        {
+                            if (reset) animator.ResetTrigger(hash);
+                            else animator.SetTrigger(hash);
+                        }
                         break;
                     default: throw new InvalidOperationException($"Unsupported Animator parameter type {type}");
                 }

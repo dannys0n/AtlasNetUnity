@@ -144,8 +144,10 @@ public partial class NativeShardBackend
                     break;
                 case AnimatorSignal:
                     // Animator triggers are reliable one-shot events.
-                    if (packet.Length == behaviourOffset + 13 &&
-                        packet[behaviourOffset + 11] == (byte)AnimatorControllerParameterType.Trigger)
+                    if (packet.Length < behaviourOffset + 5) return false;
+                    int size = BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(behaviourOffset + 1));
+                    if (size < 0 || size > packet.Length - behaviourOffset - 5 ||
+                        AtlasNet.NetworkAnimator.IsTriggerEvent(packet.AsSpan(behaviourOffset + 5, size)))
                         return false;
                     break;
                 case SequencedRpcSignal:

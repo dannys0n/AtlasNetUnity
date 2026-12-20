@@ -545,10 +545,11 @@ public partial class NativeShardBackend
                 break;
             case AnimatorSignal:
                 byte[] animation = reader.ReadBytes();
-                bool trigger = animation.Length == 8 && animation[6] == (byte)AnimatorControllerParameterType.Trigger;
+                bool trigger = NetworkAnimator.IsTriggerEvent(animation);
                 bool stamped = reader.HasRemaining;
                 uint animationTick = stamped ? reader.ReadUInt() : instance;
-                if ((trigger && !stamped) || AcceptStateSample(entity, signal, behaviour, animationTick, allowSameTick: trigger))
+                // Reliable trigger events have their own order, independent of replaceable state samples.
+                if (trigger || AcceptStateSample(entity, signal, behaviour, animationTick))
                     manager.DispatchBackendAnimator(entity, behaviour, animation);
                 break;
             case SequencedRpcSignal:
