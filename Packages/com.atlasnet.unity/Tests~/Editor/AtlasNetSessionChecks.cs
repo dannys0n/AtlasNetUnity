@@ -26,7 +26,19 @@ public static class AtlasNetSessionChecks
         if (AssetDatabase.LoadMainAssetAtPath("Assets/ProbeAvatar.prefab")) throw new Exception("Use a clean disposable test project");
         var source = new GameObject("TestAvatar");
         source.AddComponent<NetworkObject>();
-        source.AddComponent<NetworkTransform>();
+        var pose = new SerializedObject(source.AddComponent<NetworkTransform>());
+        pose.FindProperty("rotationWriter").intValue = (int)TransformWriter.Server;
+        pose.ApplyModifiedPropertiesWithoutUndo();
+        source.AddComponent<NetworkRigidbody>();
+        source.AddComponent<NetworkInterestSource>();
+        var controller = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(
+            AssetDatabase.GenerateUniqueAssetPath("Assets/ProbeAnimator.controller"));
+        controller.AddParameter("Shared", AnimatorControllerParameterType.Float);
+        controller.AddParameter("Local", AnimatorControllerParameterType.Bool);
+        controller.AddLayer("Overlay");
+        foreach (var layer in controller.layers) layer.stateMachine.AddState("Idle");
+        source.AddComponent<Animator>().runtimeAnimatorController = controller;
+        AssetDatabase.SaveAssets();
         PrefabUtility.SaveAsPrefabAsset(source, "Assets/ProbeAvatar.prefab");
         Object.DestroyImmediate(source);
         SessionState.SetBool(Key, true);
@@ -38,9 +50,36 @@ public static class AtlasNetSessionChecks
         if (!condition) throw new Exception(check);
     }
 
+    static void CheckAnimation(NetworkObject prefab)
+    {
+        var copy = Object.Instantiate(prefab);
+        var sync = copy.gameObject.AddComponent<NetworkAnimator>();
+        var settings = new SerializedObject(sync);
+        settings.FindProperty("synchronizeLayerWeights").boolValue = true;
+        var excluded = settings.FindProperty("excludedParameters");
+        excluded.arraySize = 1;
+        excluded.GetArrayElementAtIndex(0).stringValue = "Local";
+        settings.ApplyModifiedPropertiesWithoutUndo();
+        var animator = copy.GetComponent<Animator>();
+        animator.Update(0);
+        animator.SetFloat("Shared", 3);
+        animator.SetBool("Local", true);
+        animator.SetLayerWeight(1, .75f);
+        var payload = sync.CaptureState();
+        animator.SetFloat("Shared", 0);
+        animator.SetBool("Local", false);
+        animator.SetLayerWeight(1, 0);
+        typeof(NetworkAnimator).GetMethod("AcceptServerState", BindingFlags.NonPublic | BindingFlags.Instance)
+            .Invoke(sync, new object[]{payload});
+        Require(animator.GetFloat("Shared") == 3 && !animator.GetBool("Local") &&
+            animator.GetLayerWeight(1) == .75f, "Selective parameters and layer weight round trip");
+        Object.DestroyImmediate(copy.gameObject);
+    }
+
     static void Verify()
     {
         var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/ProbeAvatar.prefab").GetComponent<NetworkObject>();
+        CheckAnimation(prefab);
         var go = Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>("Packages/com.atlasnet.unity/Runtime/AtlasNetManager.prefab"));
         var m = go.GetComponent<NetworkManager>();
         var list = ScriptableObject.CreateInstance<NetworkPrefabsList>();
@@ -118,6 +157,13 @@ public static class AtlasNetSessionChecks
         m.ConnectionApprovalCallback = null;
         m.ConnectionApproval=(id,data)=>data.Length==1 && data[0]==7;
         m.StartHost();
+        var physics = m.LocalPlayer.GetComponent<NetworkRigidbody>();
+        var rigidbody = physics.GetComponent<Rigidbody>();
+        Require(!rigidbody.isKinematic && !m.LocalPlayer.IsGhost && !m.LocalPlayer.IsOwnedByServer, "Writer body");
+        physics.OnNetworkDespawn();
+        Require(rigidbody.isKinematic, "Pooled body");
+        physics.OnNetworkSpawn();
+        Require(!rigidbody.isKinematic, "Reused writer body");
         Require(m.LocalPlayer && m.LocalPlayer.IsLocalPlayer && m.LocalPlayer.IsPlayerObject,"Player lifecycle");
         try { endpoint.SetWebSocketEndpoint("localhost",5921,false); throw new Exception("Changed active endpoint"); }
         catch (InvalidOperationException) { }
@@ -178,6 +224,10 @@ public static class AtlasNetSessionChecks
         so.ApplyModifiedPropertiesWithoutUndo();
         m.ValidateRegistry();
         var adapter=(NativeShardBackend)typeof(NetworkManager).GetProperty("Backend",internalMethod).GetValue(m);
+        var ready = (Newtonsoft.Json.Linq.JObject)typeof(NativeShardBackend).GetMethod("CreateReadyMessage",internalMethod)
+            .Invoke(adapter, null);
+        Require((int)ready["version"] == 2 && (float)ready["interestRadius"] == 8 &&
+            (float)ready["exitPadding"] == 1, "Native interest settings");
         var clientField=typeof(NativeShardBackend).GetField("client",internalMethod);
         m.ConnectionApproval = null;
         m.ConnectionApprovalCallback = (request, response) => response.Reason = "World closed";
@@ -214,11 +264,16 @@ public static class AtlasNetSessionChecks
             var packet=NativeShardBackend.EncodeClientPacket(7,1,frame.ToArray());
             typeof(NativeShardBackend).GetMethod("ReceiveClientSignal",internalMethod).Invoke(adapter,new object[]{packet,false,0,-1,false});
         }
-        Packet(NativeShardBackend.SessionSignal,w=>{w.Write(11ul);w.Write((byte)8);w.Write(111ul);w.Write((byte)0);w.WriteRaw(body.ToArray());});
+        Packet(NativeShardBackend.SessionSignal,w=>{w.Write(11ul);w.Write((byte)12);w.Write(111ul);w.Write((byte)0);w.WriteRaw(body.ToArray());});
         Require(m.IsConnectedClient,"Native admission");
         void Header(NetWriter w){w.Write(123ul);w.Write(2ul);w.Write(1u);}
         void SpawnRemote()=>Packet(NativeShardBackend.SnapshotSignal,w=>{
              Header(w); w.Write(prefab.PrefabId);w.Write(12ul);w.Write(Vector3.zero);w.Write(Quaternion.identity);w.WriteBytes(snapshot);w.Write(3u);});
+        void Interest(bool entering) => Packet(0x415509, w=>{ w.Write(123ul); w.Write(entering); });
+        SpawnRemote();
+        Require(m.SpawnedCount == 0, "Out-of-interest snapshot");
+        Interest(true);
+        Packet(0x415509, w=>w.Write(123u)); // A ping with the same low bits must leave interest intact.
         m.ClientReplicaFilter = (candidate, id, owner) =>
             candidate != prefab || id.Value != 123 || owner.Value != 12;
         SpawnRemote();
@@ -261,6 +316,19 @@ public static class AtlasNetSessionChecks
         Packet(0x41550C,w=>{w.Write(123ul);w.Write(true);});
         SpawnRemote();
         Require(m.SpawnedCount==1,"Visible replica");
+        Interest(false);
+        SpawnRemote();
+        Require(m.SpawnedCount==0,"Interest exit and stale snapshot");
+        Interest(true);
+        SpawnRemote();
+        Require(m.SpawnedCount==1,"Interest re-entry");
+        Packet(0x41550C,w=>{w.Write(123ul);w.Write(false);});
+        Packet(0x41550C,w=>{w.Write(123ul);w.Write(true);});
+        Packet(NativeShardBackend.SnapshotSignal,w=>{
+            Header(w); w.Write(string.Empty); w.Write(prefab.PrefabId); w.Write(12ul); w.WriteBytes(snapshot); w.Write(5u);});
+        Require(m.SpawnedCount==1 && m.GetPlayerObject(new SessionId(12)).GetComponent<Rigidbody>().isKinematic,
+            "Pose-free replica and kinematic receiver");
+        AssetDatabase.DeleteAsset(AssetDatabase.GetAssetPath(prefab.GetComponent<Animator>().runtimeAnimatorController));
         m.Shutdown();
         Debug.Log("ATLASNET_NATIVE_SIGNAL_OK");
         Require(!m.IsRunning && m.SpawnedCount==0,"Shutdown");
