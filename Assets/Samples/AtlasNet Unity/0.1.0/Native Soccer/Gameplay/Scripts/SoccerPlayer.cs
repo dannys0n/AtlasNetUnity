@@ -52,7 +52,7 @@ namespace AtlasNet.Samples.Soccer
             ownerSimulation = !predictedMotor && GetComponent<NetworkTransform>().PositionWriter == TransformWriter.Owner;
             animator = GetComponentInChildren<Animator>();
             networkAnimator = GetComponent<NetworkAnimator>();
-            wave = GetComponent<SampleWaveLayer>();
+            wave = animator.GetComponent<SampleWaveLayer>();
             renderers = GetComponentsInChildren<Renderer>();
             indicator = GetComponent<SoccerNetworkIndicator>();
             TeamIndex.Changed += TeamChanged;

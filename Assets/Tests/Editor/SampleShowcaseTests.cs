@@ -90,10 +90,30 @@ namespace AtlasNetDemo.Tests
                 Assert.AreEqual(sceneName != "NativeSoccer", manager.UsesEditorLoopback);
                 if (manager.UsesEditorLoopback)
                     Assert.IsTrue(new SerializedObject(manager).FindProperty("startLoopbackAutomatically").boolValue);
-                Assert.IsNotNull(player.GetComponentInChildren<Animator>());
+                var animator = player.GetComponentsInChildren<Animator>(true).Single();
+                var sync = player.GetComponent<NetworkAnimator>();
+                Assert.IsNotNull(sync);
+                Assert.AreEqual(sceneName == "NativeSoccer" ? AnimatorWriter.Server : AnimatorWriter.Owner, sync.Writer);
+                Assert.AreEqual(animator, new SerializedObject(sync).FindProperty("animator").objectReferenceValue);
+                Assert.IsFalse(animator.applyRootMotion);
+                var skin = animator.GetComponentsInChildren<SkinnedMeshRenderer>(true).Single();
+                var model = AssetDatabase.GetAssetPath(skin.sharedMesh);
+                StringAssert.StartsWith(root, model);
+                StringAssert.EndsWith("/Robot.fbx", model);
+                Assert.IsNotEmpty(skin.bones);
+                Assert.IsNotNull(skin.sharedMaterial);
+                var clips = animator.runtimeAnimatorController.animationClips;
+                bool soccer = sceneName == "NativeSoccer";
+                var expected = soccer ? new[] { "RobotIdle", "RobotWalk", "RobotWaveArm" } : new[] { "RobotIdle", "RobotWalk" };
+                CollectionAssert.AreEquivalent(expected, clips.Select(c => c.name));
+                var controller = (UnityEditor.Animations.AnimatorController)animator.runtimeAnimatorController;
+                CollectionAssert.AreEquivalent(soccer ? new[] { "Speed", "Wave" } : new[] { "Speed" },
+                    controller.parameters.Select(parameter => parameter.name));
+                Assert.AreEqual(soccer ? 2 : 1, controller.layers.Length);
+                foreach (var clip in clips) Assert.AreEqual(model, AssetDatabase.GetAssetPath(clip));
                 if (sceneName == "ClientPrediction")
                 {
-                    Assert.IsNotNull(player.GetComponent<PredictedCharacterController>().VisualRoot);
+                    Assert.AreEqual(animator.transform, player.GetComponent<PredictedCharacterController>().VisualRoot);
                     Assert.IsNull(player.GetComponent<NetworkTransform>());
                 }
                 if (sceneName == "StarterKit")
