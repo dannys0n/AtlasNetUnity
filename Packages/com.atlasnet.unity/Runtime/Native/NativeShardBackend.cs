@@ -121,7 +121,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         byte[] id = shard.ToByteArray();
         LocalWorkerId = BitConverter.ToUInt64(id, 0) ^ BitConverter.ToUInt64(id, 8);
         connection = new UnityShardConnection(args[socketIndex + 1]);
-        try { connection.Send(new JObject { ["type"] = "ready", ["version"] = 1 }); }
+        try { connection.Send(CreateReadyMessage()); }
         catch { Stop(); throw; }
         Tick = 0;
         accumulated = 0;
@@ -255,7 +255,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
                     {
                         using var pong = new NetWriter();
                         pong.WriteRaw(arguments);
-                        Publish(obj, PingReplySignal, pong, obj.OwnerSession);
+                        Publish(obj, InterestOrPingSignal, pong, obj.OwnerSession);
                     }
                     if (method == OwnedObjectCommand) RouteOwnedCommand(obj, arguments);
                     else ReceiveSampleClientCommand(obj, method, arguments);
@@ -477,8 +477,27 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
     public const uint SequencedRpcSignal = 0x41550B;
     private uint nextRpcSequence;
 
-    private readonly bool scaleInterestEnabled = Environment.GetEnvironmentVariable("ATLASNET_SCALE_INTEREST") == "1";
-    private const double ScaleInterestRadius = 24;
+    private bool scaleInterestEnabled;
+    private double spatialDeliveryRadius;
+
+    internal JObject CreateReadyMessage()
+    {
+        var source = manager.PlayerPrefab ? manager.PlayerPrefab.GetComponent<NetworkInterestSource>() : null;
+        bool configured = source && source.enabled;
+        scaleInterestEnabled = configured || Environment.GetEnvironmentVariable("ATLASNET_SCALE_INTEREST") == "1";
+        spatialDeliveryRadius = 24;
+        var ready = new JObject { ["type"] = "ready", ["version"] = configured ? 2 : 1 };
+        if (configured)
+        {
+            spatialDeliveryRadius = (double)source.Radius + source.ExitPadding;
+            if (!double.IsFinite(spatialDeliveryRadius))
+                throw new InvalidOperationException("Interest radius and exit padding must be finite.");
+            ready["interestRadius"] = source.Radius;
+            ready["exitPadding"] = source.ExitPadding;
+        }
+        return ready;
+    }
+
     public const uint ScalePoseBatchSignal = 0x41550A;
     // Global spectators need all poses. Group them by worker and tick without spatial filtering or rate reduction.
     private readonly bool batchBroadcastPoses = Environment.GetEnvironmentVariable("ATLASNET_BATCH_BROADCAST_POSES") == "1";
@@ -524,7 +543,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
             var center = new Vector3((entry.Key.x + .5f) * ScalePoseCellSize, 0,
                 (entry.Key.y + .5f) * ScalePoseCellSize);
             // Cover the original interest circle of every pose in this cell.
-            double radius = ScaleInterestRadius + ScalePoseCellSize / Mathf.Sqrt(2);
+            double radius = spatialDeliveryRadius + ScalePoseCellSize / Mathf.Sqrt(2);
             for (int start = 0; start < poses.Count; start += ScalePosesPerPacket)
             {
                 int count = Mathf.Min(ScalePosesPerPacket, poses.Count - start);
@@ -597,7 +616,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         writer.Write(obj.SimulationRotation);
         writer.WriteBytes(manager.CaptureReplicaSnapshot(obj.EntityId, default));
         writer.Write(Tick);
-        Publish(obj, SnapshotSignal, writer, recipient, spatialRadius: scaleInterestEnabled ? ScaleInterestRadius : 0);
+        Publish(obj, SnapshotSignal, writer, recipient, spatialRadius: scaleInterestEnabled ? spatialDeliveryRadius : 0);
     }
 
     private static void WriteEntityHeader(NetWriter writer, NetworkObject obj)
@@ -738,7 +757,7 @@ public partial class NativeShardBackend : IWorldBackend, IWorldBackendTelemetry
         writer.Write(component.BehaviourIndex);
         AtlasNet.Native.TransformDelta.Write(writer, component, flags, position, rotation, scale);
         writer.Write(Tick);
-        Publish(obj, TransformSignal, writer, stateStream: stream, spatialRadius: scaleMotion ? ScaleInterestRadius : 0);
+        Publish(obj, TransformSignal, writer, stateStream: stream, spatialRadius: scaleInterestEnabled ? spatialDeliveryRadius : 0);
     }
 
     public void SendAnimator(NetworkAnimator component, byte[] payload)

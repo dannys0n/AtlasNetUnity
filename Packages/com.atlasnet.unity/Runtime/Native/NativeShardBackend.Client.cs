@@ -13,7 +13,8 @@ public partial class NativeShardBackend
     private const uint PacketMagic = 0x41544C43;
     private const int HeaderSize = 21;
     public const uint SessionSignal = 0x415506;
-    private const uint PingReplySignal = 0x415509;
+    // UnityShard shares this ID with ping. Dispatch by exact payload size on both transports.
+    private const uint InterestOrPingSignal = 0x415509;
     public const byte AdapterBehaviour = byte.MaxValue;
     private const uint PingProbeMethod = 1;
     private const byte SessionSupportsPing = 1;
@@ -370,11 +371,6 @@ public partial class NativeShardBackend
             if (LocalSession.Value != 0) ReceiveScalePoseBatch(reader, snapPose);
             return;
         }
-        if (signal == PingReplySignal)
-        {
-            if (length == HeaderSize + 12 + sizeof(uint)) ReceivePingReply(reader);
-            return;
-        }
         if (signal == 0x415508)
         {
             ulong source = reader.ReadULong();
@@ -403,8 +399,15 @@ public partial class NativeShardBackend
             }
             return;
         }
-        if (signal == 0x415509)
+        if (signal == InterestOrPingSignal)
         {
+            int payloadLength = length - HeaderSize - 12;
+            if (payloadLength == sizeof(uint))
+            {
+                ReceivePingReply(reader);
+                return;
+            }
+            if (payloadLength != sizeof(ulong) + sizeof(byte)) return;
             if (LocalSession.Value != 0 && !scaleInterestSupported) return;
             var observed = reader.ReadEntityId();
             if (reader.ReadByte() != 0) visibleScaleEntities.Add(observed);
