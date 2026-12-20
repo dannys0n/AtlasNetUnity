@@ -4,13 +4,25 @@ using UnityEngine;
 namespace AtlasNet.Samples.DeveloperReference
 {
     // Place this on a scene object before connecting. A rejected replica cannot install its own filter.
+    [DefaultExecutionOrder(100)] // Bind after NetworkManager.Awake and before automatic startup.
     public sealed class ReplicaFiltering : MonoBehaviour
     {
-        [SerializeField] NetworkManager manager;
+        NetworkManager manager;
         [SerializeField] NetworkObject optionalPrefab;
         [SerializeField] bool includeOptional = true;
 
-        void OnEnable() => manager.ClientReplicaFilter = Include;
+        void OnEnable()
+        {
+            manager = NetworkManager.Singleton;
+            if (!manager)
+            {
+                Debug.LogWarning("Enable a NetworkManager before this example.", this);
+                enabled = false;
+                return;
+            }
+
+            manager.ClientReplicaFilter = Include;
+        }
 
         void OnDisable()
         {

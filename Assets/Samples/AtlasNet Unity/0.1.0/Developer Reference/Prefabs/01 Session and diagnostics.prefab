@@ -1,0 +1,136 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &1657521934905371997
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 3262441808943620101, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: m_Name
+      value: 01 Session and diagnostics
+      objectReference: {fileID: 0}
+    - target: {fileID: 3262441808943620101, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: m_IsActive
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3833728367039662728, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: networkPrefabsLists.Array.size
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3833728367039662728, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: 'networkPrefabsLists.Array.data[0]'
+      value: 
+      objectReference: {fileID: 11400000, guid: e5707b3c03b56c24ca24d4d5964d0afc, type: 2}
+    - target: {fileID: 6491936849266186596, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6491936849266186596, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6491936849266186596, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6491936849266186596, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 6491936849266186596, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6491936849266186596, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6491936849266186596, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6491936849266186596, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6491936849266186596, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6491936849266186596, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 3262441808943620101, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 7248255059219881902}
+    - targetCorrespondingSourceObject: {fileID: 3262441808943620101, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 7744520685066740102}
+    - targetCorrespondingSourceObject: {fileID: 3262441808943620101, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 3897952200072458333}
+  m_SourcePrefab: {fileID: 100100000, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+--- !u!114 &2464754092058027989 stripped
+MonoBehaviour:
+  m_CorrespondingSourceObject: {fileID: 3833728367039662728, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+  m_PrefabInstance: {fileID: 1657521934905371997}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4199104041407761752}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a1000000000000000000000000000002, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkManager
+--- !u!1 &4199104041407761752 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 3262441808943620101, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+  m_PrefabInstance: {fileID: 1657521934905371997}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &7248255059219881902
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4199104041407761752}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cb4c198078a44b82bb3fab40112e8801, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkDiagnostics
+--- !u!114 &7744520685066740102
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4199104041407761752}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6cbde27f51b34e6b8d91a31d97f0e54c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkSimulator
+  delayMs: 100
+  jitterMs: 0
+  transformLossPercent: 0
+--- !u!114 &3897952200072458333
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4199104041407761752}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4984ec035146e854d9d17e191fbb909f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::AtlasNet.Samples.DeveloperReference.SessionExamples
+  manager: {fileID: 2464754092058027989}

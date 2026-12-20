@@ -1,6 +1,6 @@
 # Developer Reference
 
-Open **Scenes/DeveloperReference** and expand the single root in the Hierarchy. Select a numbered object and double-click a script in its Inspector to read the example. All objects are inactive by design. Pressing Play starts no session. Use Starter Kit for a playable example.
+Browse **Prefabs** directly or open **Scenes/DeveloperReference** and expand the single root in the Hierarchy. Every topic, including Advanced, has its own prefab. Select a numbered object and double-click a script in its Inspector to read the example. All objects are inactive by design. Pressing Play starts no session. Use Starter Kit for a playable example.
 
 | Select | Inspect | Open |
 | --- | --- | --- |
@@ -16,6 +16,8 @@ Open **Scenes/DeveloperReference** and expand the single root in the Hierarchy. 
 | 10 Spatial networking | Native client replica admission and cross-entity authority RPCs | ReplicaFiltering on the parent and SpatialNetworking on the child |
 | 11 Networking utilities | Local and estimated server clocks, peer capabilities, metrics and named messaging | NetworkingUtilities |
 | Advanced | Separate backend and transport provider assets | ProviderExamples and the scripts under Advanced |
+
+01 is a variant of the framework manager. It contains the sample registry, diagnostics, simulator and startup examples. Topics 08, 10, 11 and Advanced use the active NetworkManager.Singleton. Enable a manager first when trying those snippets. Topic 10 nests the separate Cross-entity authority prefab. Only the eight spawnable NetworkObject prefabs belong in the registry.
 
 Select **ReferencePrefabs.asset** in the Project window to see how each NetworkObject is registered. These inactive examples are for inspection. Copy the relevant method and its dependencies into your own active prefab. Register the same prefab on clients and shards.
 

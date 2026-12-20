@@ -4,7 +4,7 @@ Install `com.atlasnet.unity` from the package Git URL in the repository README. 
 
 ## Browse the API
 
-Import **Developer Reference** and open **Scenes/DeveloperReference**. Expand the inactive root to inspect components and attached C# examples. The sample README indexes eleven topics and the separate advanced provider section. The scene does not start a session.
+Import **Developer Reference** and browse **Prefabs** by topic, or open **Scenes/DeveloperReference**. Expand the inactive root to inspect components and attached C# examples. The sample README indexes eleven topics and the separate advanced provider section. The scene does not start a session.
 
 ## Run locally in Play Mode
 

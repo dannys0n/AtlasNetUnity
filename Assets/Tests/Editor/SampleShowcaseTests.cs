@@ -24,6 +24,14 @@ namespace AtlasNetDemo.Tests
             {
                 var archive = scene.GetRootGameObjects().Single();
                 Assert.IsFalse(archive.activeSelf);
+                Assert.AreEqual(12, archive.transform.childCount);
+                foreach (Transform topic in archive.transform)
+                {
+                    var source = PrefabUtility.GetCorrespondingObjectFromSource(topic.gameObject);
+                    Assert.IsNotNull(source, topic.name);
+                    Assert.AreEqual(root + "Prefabs/" + topic.name + ".prefab", AssetDatabase.GetAssetPath(source));
+                    Assert.IsFalse(PrefabUtility.HasPrefabInstanceAnyOverrides(topic.gameObject, false), topic.name);
+                }
                 foreach (string example in new[] { "ConnectionManagement", "AdvancedReplication",
                     "ReplicaFiltering", "SpatialNetworking", "NetworkingUtilities", "ProviderExamples" })
                 {
@@ -40,6 +48,12 @@ namespace AtlasNetDemo.Tests
                 }
                 var manager = archive.GetComponentInChildren<NetworkManager>(true);
                 Assert.IsNotNull(manager);
+                Assert.AreEqual(PrefabAssetType.Variant, PrefabUtility.GetPrefabAssetType(manager.gameObject));
+                var registry = AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>(root + "ReferencePrefabs.asset");
+                var registered = archive.GetComponentsInChildren<NetworkObject>(true)
+                    .Select(obj => PrefabUtility.GetCorrespondingObjectFromOriginalSource(obj)).ToArray();
+                Assert.AreEqual(8, registered.Length);
+                CollectionAssert.AreEquivalent(registered, registry.Prefabs);
                 manager.ValidateRegistry();
                 foreach (var child in archive.GetComponentsInChildren<Transform>(true))
                     Assert.Zero(GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(child.gameObject), child.name);

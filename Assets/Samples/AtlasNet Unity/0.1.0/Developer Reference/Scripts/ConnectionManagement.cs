@@ -4,15 +4,17 @@ using UnityEngine;
 namespace AtlasNet.Samples.DeveloperReference
 {
     // Assign callbacks before the manager starts. Use one approval handler per manager.
+    [DefaultExecutionOrder(100)] // Bind after NetworkManager.Awake and before automatic startup.
     public sealed class ConnectionManagement : MonoBehaviour
     {
-        [SerializeField] NetworkManager manager;
+        NetworkManager manager;
         [SerializeField] bool acceptingPlayers = true;
         [SerializeField] bool requireTicket;
 
         // For UnityTicket listeners only. Obtain a fresh ticket from a trusted sign-in service.
         public void JoinWithTicket(byte[] ticket)
         {
+            if (!manager || manager.IsRunning) return;
             if (ticket == null || ticket.Length != 32) throw new System.ArgumentException("Expected 32 ticket bytes.");
             manager.ConnectionData = (byte[])ticket.Clone();
             manager.StartClient();
@@ -20,6 +22,14 @@ namespace AtlasNet.Samples.DeveloperReference
 
         void OnEnable()
         {
+            manager = NetworkManager.Singleton;
+            if (!manager)
+            {
+                Debug.LogWarning("Enable a NetworkManager before this example.", this);
+                enabled = false;
+                return;
+            }
+
             manager.ConnectionApprovalCallback = Approve;
             manager.OnConnectionRejected += Rejected;
             manager.OnClientConnectedCallback += Connected;
