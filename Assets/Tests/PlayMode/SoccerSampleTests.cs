@@ -171,7 +171,7 @@ namespace AtlasNetDemo.Tests
             Assert.IsNotNull(steer);
             Vector3 ball = new(x, 1, z);
             Vector3 inward = new Vector3(inwardX, 0, inwardZ).normalized;
-            Vector2 direction = (Vector2)steer.Invoke(null, new object[] { ball + inward * 5f, ball, 52f });
+            Vector2 direction = (Vector2)steer.Invoke(null, new object[] { ball + inward * 5f, ball, 52f, 1f, false });
             Vector2 towardBall = new(-inward.x, -inward.z);
             Assert.Greater(Vector2.Dot(direction, towardBall), .99f, "The approach stays on the playable side of the ball.");
         }

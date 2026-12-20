@@ -87,6 +87,38 @@ static class PredictionChecks
         int replayed = 0;
         owner.ReplayFrom(uint.MaxValue, input => replayed += input.Move);
         Check(replayed == 1, "Replay should include inputs after sequence wrap");
+
+        // ConsumeResult distinguishes Waiting (start-buffer / empty) from MissingInput (real dropped gap).
+        var jitter = new PredictionTimeline<DashInput>();
+        Check(!jitter.IsStarted && jitter.BufferSkew == 0, "Unstarted timeline reports zero skew");
+        Check(jitter.Consume(out _) == PredictionTimeline<DashInput>.ConsumeResult.Waiting, "Unstarted timeline waits");
+        jitter.Queue(10, new DashInput(1, false));
+        jitter.Queue(12, new DashInput(1, false));
+        Check(jitter.BufferSkew == 0, "Two queued inputs match StartBufferTicks");
+        Check(jitter.Consume(out _) == PredictionTimeline<DashInput>.ConsumeResult.Waiting && jitter.Acknowledged == 9, "Start buffer tick 1 holds Acknowledged");
+        Check(jitter.Consume(out _) == PredictionTimeline<DashInput>.ConsumeResult.Waiting && jitter.Acknowledged == 9, "Start buffer tick 2 holds Acknowledged");
+        Check(jitter.Consume(out _) == PredictionTimeline<DashInput>.ConsumeResult.Consumed && jitter.Acknowledged == 10, "Tick 10 consumed");
+        Check(jitter.Consume(out _) == PredictionTimeline<DashInput>.ConsumeResult.MissingInput && jitter.Acknowledged == 11, "Gap at tick 11 reports MissingInput");
+        Check(jitter.Consume(out _) == PredictionTimeline<DashInput>.ConsumeResult.Consumed && jitter.Acknowledged == 12, "Tick 12 consumed");
+        Check(jitter.Consume(out _) == PredictionTimeline<DashInput>.ConsumeResult.Waiting && jitter.Acknowledged == 12, "Empty queue waits without advancing Acknowledged");
+
+        // Queue trimming caps runaway buffer bloat from fast client clocks.
+        var flooded = new PredictionTimeline<DashInput>();
+        for (uint s = 1; s <= 24; s++) flooded.Queue(s, new DashInput((int)s, false));
+        Check(flooded.QueuedCount == 16, "Queue trims to MaxQueuedInputs (16)");
+        Check(flooded.BufferSkew == 14, "BufferSkew reports excess depth over StartBufferTicks");
+        Check(flooded.Acknowledged == 8, "Trimming advances Acknowledged past dropped oldest entries");
+
+        // Acknowledge(seq) advances cursor cleanly without replay, and ReplayFrom(seq, Action<uint, TInput>) returns count.
+        var skip = new PredictionTimeline<DashInput>();
+        skip.RecordLocal(new DashInput(1, false));
+        skip.RecordLocal(new DashInput(2, false));
+        skip.RecordLocal(new DashInput(3, false));
+        skip.Acknowledge(1);
+        Check(skip.Acknowledged == 1, "Acknowledge updates cursor");
+        uint lastSeq = 0;
+        int replayCount = skip.ReplayFrom(1, (seq, _) => lastSeq = seq);
+        Check(replayCount == 2 && lastSeq == 3, "ReplayFrom returns replayed tick count and sequence numbers");
     }
 
     private static DashState Simulate(DashState state, DashInput input)

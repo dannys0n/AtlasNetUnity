@@ -9,7 +9,7 @@ public sealed class AtlasNetMixedTransportTests
     static IMessageTransport Open(bool server,int port,ClientTransport client,int loss=0)
     {
         var type=typeof(NetworkManager).Assembly.GetType("AtlasNet.UnityMessageTransport",true);
-        return (IMessageTransport)Activator.CreateInstance(type,new object[]{server,"127.0.0.1",port,"127.0.0.1",client,loss});
+        return (IMessageTransport)Activator.CreateInstance(type,new object[]{server,"127.0.0.1",port,"127.0.0.1",client,loss,30000,30000});
     }
     [TestCase(0)] [TestCase(20)] public void SingleServerAcceptsUdpAndWebSocketAndPreservesReliableOrder(int loss)
     {

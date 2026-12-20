@@ -29,7 +29,7 @@ namespace AtlasNetDemo.Tests
             var backend = new NativeShardBackend(null, null);
             var accept = typeof(NativeShardBackend).GetMethod("AcceptPoseChannels", BindingFlags.NonPublic | BindingFlags.Instance);
             byte Receive(byte behaviour, byte channels, uint tick) =>
-                (byte)accept.Invoke(backend, new object[] { new AtlasNet.EntityId(42), behaviour, channels, tick });
+                (byte)accept.Invoke(backend, new object[] { new AtlasNet.EntityId(42), behaviour, channels, tick, false });
 
             Assert.That(Receive(0, 1, 12), Is.EqualTo(1), "First live update has position only.");
             Assert.That(Receive(0, 7, 10), Is.EqualTo(6), "Earlier baseline fills rotation and scale only.");

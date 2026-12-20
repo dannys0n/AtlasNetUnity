@@ -141,7 +141,7 @@ public static class AtlasNetSessionChecks
             pending = response;
             response.Approved = request.ClientNetworkId.Value == 1 && request.Payload[0] == 7;
         };
-        Require(!m.EvaluateConnectionApproval(new SessionId(1), m.ConnectionData).Approved, "Synchronous pending");
+        Require(!((INetworkBackendHost)m).EvaluateConnectionApproval(new SessionId(1), m.ConnectionData).Approved, "Synchronous pending");
         m.StartHost();
         Require(!m.IsConnectedClient && m.SpawnedCount == 0, "Pending admission");
         pending.Position = Vector3.right;
@@ -162,7 +162,7 @@ public static class AtlasNetSessionChecks
         loop.PollAndTick(0);
         Require(!m.IsRunning && disconnected == "Connection approval timed out.", "Timeout");
         m.ConnectionApprovalCallback = (request, response) => { response.Approved = true; response.CreatePlayerObject = false; };
-        Require(!m.EvaluateConnectionApproval(new SessionId(1), m.ConnectionData).Approved, "Native actor required");
+        Require(!((INetworkBackendHost)m).EvaluateConnectionApproval(new SessionId(1), m.ConnectionData).Approved, "Native actor required");
         m.StartHost();
         Require(m.IsConnectedClient && !m.LocalPlayer, "Loopback without player");
         m.Shutdown();
@@ -239,26 +239,27 @@ public static class AtlasNetSessionChecks
         Require(disconnects==1,"Missing disconnect");
         m.StartHost();
         Require(m.LocalPlayer && m.SpawnedCount==1,"Reconnect");
-        var snapshot = m.CaptureReplicaSnapshot(m.LocalPlayer.EntityId,default);
+        var snapshot = ((INetworkBackendHost)m).CaptureReplicaSnapshot(m.LocalPlayer.EntityId,default);
         m.Shutdown();
         so.Update();
         so.FindProperty("editorLoopback").boolValue=false;
         so.ApplyModifiedPropertiesWithoutUndo();
         m.ValidateRegistry();
         var adapter=(NativeShardBackend)typeof(NetworkManager).GetProperty("Backend",internalMethod).GetValue(m);
-        var ready = (Newtonsoft.Json.Linq.JObject)typeof(NativeShardBackend).GetMethod("CreateReadyMessage",internalMethod)
-            .Invoke(adapter, null);
-        Require((int)ready["version"] == 2 && (float)ready["interestRadius"] == 8 &&
-            (float)ready["exitPadding"] == 1, "Native interest settings");
+        var ready = (byte[])typeof(NativeShardBackend).GetMethod("CreateReadyPayload",internalMethod).Invoke(adapter, null);
+        Require(ready[0] == 3 && (ready[1] & 1) != 0 && BitConverter.ToDouble(ready, 2) == 8 &&
+            BitConverter.ToDouble(ready, 10) == 1, "Binary v3 native interest settings");
         var clientField=typeof(NativeShardBackend).GetField("client",internalMethod);
         m.ConnectionApproval = null;
         m.ConnectionApprovalCallback = (request, response) => response.Reason = "World closed";
         var spawn = typeof(NativeShardBackend).GetMethod("SpawnPlayer", internalMethod);
-        var requestJson = Newtonsoft.Json.Linq.JObject.Parse("{'entity':101,'client':12,'position':[1,2,3]}");
-        Require(!(bool)spawn.Invoke(adapter, new object[]{requestJson}) && rejected == "World closed" &&
+        object SpawnRequest(string ticket) => Activator.CreateInstance(spawn.GetParameters()[0].ParameterType,
+            new object[]{1UL, 12UL, 101UL, "", 1d, 2d, 3d, Array.Empty<byte>(), ticket});
+        var request = SpawnRequest("");
+        Require(!(bool)spawn.Invoke(adapter, new object[]{request}) && rejected == "World closed" &&
             m.SpawnedCount == 0 && m.DisconnectReason == "", "Native shard denial");
         clientField.SetValue(adapter,Activator.CreateInstance(clientField.FieldType,true));
-        requestJson["ticketUserId"] = "test-user";
+        request = SpawnRequest("test-user");
         int checks = 0;
         m.ConnectionApprovalCallback = (request, response) =>
         {
@@ -267,13 +268,13 @@ public static class AtlasNetSessionChecks
             response.Pending = checks == 1;
             response.Position = new Vector3(4,5,6);
         };
-        Require(!(bool)spawn.Invoke(adapter, new object[]{requestJson}) && m.SpawnedCount == 0, "Pending shard decision");
-        Require((bool)spawn.Invoke(adapter, new object[]{requestJson}) &&
+        Require(!(bool)spawn.Invoke(adapter, new object[]{request}) && m.SpawnedCount == 0, "Pending shard decision");
+        Require((bool)spawn.Invoke(adapter, new object[]{request}) &&
             m.GetPlayerObject(new SessionId(12)).transform.position == new Vector3(4,5,6), "Ticket subject and placement");
-        Require((bool)spawn.Invoke(adapter, new object[]{requestJson}) && checks == 2 && m.SpawnedCount == 1, "Spawn retry");
-        m.ReportTransportFailure("Handshake rejected");
+        Require((bool)spawn.Invoke(adapter, new object[]{request}) && checks == 2 && m.SpawnedCount == 1, "Spawn retry");
+        ((INetworkBackendHost)m).ReportTransportFailure("Handshake rejected");
         Require(disconnected == "Handshake rejected" && !m.IsRunning, "Pre-session disconnect");
-        m.ReportDisconnectReason("");
+        ((INetworkBackendHost)m).ReportDisconnectReason("");
         m.ConnectionApprovalCallback = null;
         clientField.SetValue(adapter,Activator.CreateInstance(clientField.FieldType,true));
         void Packet(uint signal, Action<NetWriter> fill){

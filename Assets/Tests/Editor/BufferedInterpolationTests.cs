@@ -11,7 +11,7 @@ namespace AtlasNetDemo.Tests
         object buffer;
         Type type;
         void Call(string method, params object[] args) => type.GetMethod(method).Invoke(buffer, args);
-        Vector3 At(double time) => (Vector3)type.GetMethod("Evaluate").Invoke(buffer, new object[] { time });
+        Vector3 At(double time) => (Vector3)type.GetMethod("Evaluate").Invoke(buffer, new object[] { time, null });
         [SetUp] public void Create()
         {
             type = typeof(NetworkTransform).Assembly.GetType("AtlasNet.BufferedInterpolator`1", true).MakeGenericType(typeof(Vector3));

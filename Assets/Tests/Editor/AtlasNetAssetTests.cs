@@ -143,9 +143,11 @@ namespace AtlasNetDemo.Tests
         public void ClientCannotCanonicallySpawn()
         {
             var gameObject = new GameObject("Spawn permission test");
+            var backend = ScriptableObject.CreateInstance<LegacyDemoBackendProvider>();
             try
             {
                 var manager = gameObject.AddComponent<NetworkManager>();
+                manager.SetBackend(backend);
                 var error = Assert.Throws<System.InvalidOperationException>(() =>
                     manager.Spawn("anything", Vector3.zero, Quaternion.identity));
                 StringAssert.Contains("canonically spawn", error.Message);
@@ -153,6 +155,7 @@ namespace AtlasNetDemo.Tests
             finally
             {
                 Object.DestroyImmediate(gameObject);
+                Object.DestroyImmediate(backend);
             }
         }
     }
