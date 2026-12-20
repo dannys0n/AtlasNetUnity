@@ -16,6 +16,27 @@ namespace AtlasNet
         [SerializeField, Range(1, 30), Tooltip("Check for animation state changes once per this many network ticks.")]
         private int sendIntervalTicks = 1;
 
+        [SerializeField, Tooltip("Replicate the weights of additional Animator layers with state changes and snapshots.")]
+        private bool synchronizeLayerWeights;
+        [SerializeField] private string[] excludedParameters = Array.Empty<string>();
+
+        // Reserved parameter record. Ordinary parameter and trigger frames keep their original layout.
+        private const byte LayerWeight = 255;
+        private float[] lastWeights;
+        private HashSet<int> excluded;
+        private void OnValidate() => excluded = null;
+
+        public bool IsParameterSynchronized(int hash)
+        {
+            if (excluded == null)
+            {
+                excluded = new HashSet<int>();
+                foreach (string parameter in excludedParameters)
+                    if (!string.IsNullOrEmpty(parameter)) excluded.Add(Animator.StringToHash(parameter));
+            }
+            return !excluded.Contains(hash);
+        }
+
         private readonly Dictionary<int, object> lastValues = new Dictionary<int, object>();
         private int[] lastStates;
 
@@ -27,7 +48,10 @@ namespace AtlasNet
             if (animator == null)
                 throw new InvalidOperationException($"NetworkAnimator on {name} needs an Animator reference");
             if (lastStates == null || lastStates.Length != animator.layerCount)
+            {
                 lastStates = new int[animator.layerCount];
+                lastWeights = new float[animator.layerCount];
+            }
         }
 
         public override void OnNetworkSpawn()
@@ -46,7 +70,7 @@ namespace AtlasNet
                 var changed = new List<AnimatorControllerParameter>();
                 foreach (var parameter in animator.parameters)
                 {
-                    if (parameter.type == AnimatorControllerParameterType.Trigger) continue;
+                    if (parameter.type == AnimatorControllerParameterType.Trigger || !IsParameterSynchronized(parameter.nameHash)) continue;
                     object current = ReadParameter(parameter);
                     if (!lastValues.TryGetValue(parameter.nameHash, out var previous) || !Equals(current, previous))
                     {
@@ -55,7 +79,12 @@ namespace AtlasNet
                     }
                 }
 
-                payload.Write((ushort)changed.Count);
+                int weights = 0;
+                if (synchronizeLayerWeights)
+                    for (int i = 1; i < animator.layerCount; i++)
+                        if (lastWeights[i] != animator.GetLayerWeight(i)) weights++;
+                payload.Write(checked((ushort)(changed.Count + weights)));
+                if (weights > 0) WriteWeights(payload, true);
                 foreach (var parameter in changed) WriteParameter(payload, parameter);
 
                 var changedLayers = new List<int>();
@@ -70,25 +99,27 @@ namespace AtlasNet
                     throw new InvalidOperationException("NetworkAnimator supports at most 255 layers");
                 payload.Write((byte)changedLayers.Count);
                 foreach (int layer in changedLayers) WriteLayer(payload, layer);
-                if (changed.Count > 0 || changedLayers.Count > 0)
+                if (weights > 0 || changed.Count > 0 || changedLayers.Count > 0)
                     NetworkManager.SendAnimator(this, payload.ToArray());
             }
         }
 
         /// <summary>Use this for transient trigger events; Animator.SetTrigger alone cannot be sampled reliably.</summary>
-        public void SetTrigger(string parameterName)
+        public void SetTrigger(string parameterName) => SetTrigger(Animator.StringToHash(parameterName));
+
+        public void SetTrigger(int hash)
         {
             if (!IsSpawned) throw new InvalidOperationException("NetworkAnimator is not spawned");
             if (writer == AnimatorWriter.Server ? !HasAuthority : !IsOwner)
                 throw new InvalidOperationException("Only the configured Animator writer can set a network trigger");
             EnsureAnimator();
-            int hash = Animator.StringToHash(parameterName);
             bool found = false;
             foreach (var parameter in animator.parameters)
                 if (parameter.nameHash == hash && parameter.type == AnimatorControllerParameterType.Trigger)
                     found = true;
-            if (!found) throw new ArgumentException($"Animator has no trigger '{parameterName}'", nameof(parameterName));
+            if (!found) throw new ArgumentException($"Animator has no trigger with hash {hash}", nameof(hash));
             animator.SetTrigger(hash);
+            if (!IsParameterSynchronized(hash)) return;
             using (var payload = new NetWriter())
             {
                 payload.Write((ushort)1);
@@ -112,10 +143,11 @@ namespace AtlasNet
             var parameters = animator.parameters;
             ushort count = 0;
             foreach (var parameter in parameters)
-                if (parameter.type != AnimatorControllerParameterType.Trigger) count++;
-            output.Write(count);
+                if (parameter.type != AnimatorControllerParameterType.Trigger && IsParameterSynchronized(parameter.nameHash)) count++;
+            output.Write(checked((ushort)(count + (synchronizeLayerWeights ? Math.Max(0, animator.layerCount - 1) : 0))));
+            if (synchronizeLayerWeights) WriteWeights(output, false);
             foreach (var parameter in parameters)
-                if (parameter.type != AnimatorControllerParameterType.Trigger) WriteParameter(output, parameter);
+                if (parameter.type != AnimatorControllerParameterType.Trigger && IsParameterSynchronized(parameter.nameHash)) WriteParameter(output, parameter);
             if (animator.layerCount > byte.MaxValue)
                 throw new InvalidOperationException("NetworkAnimator supports at most 255 layers");
             output.Write((byte)animator.layerCount);
@@ -177,9 +209,17 @@ namespace AtlasNet
             {
                 int hash = reader.ReadInt();
                 var type = (AnimatorControllerParameterType)reader.ReadByte();
+                if ((byte)type == LayerWeight)
+                {
+                    float weight = reader.ReadFloat();
+                    if (!float.IsFinite(weight)) throw new InvalidOperationException("Invalid layer weight");
+                    if (synchronizeLayerWeights && hash > 0 && hash < animator.layerCount)
+                        animator.SetLayerWeight(hash, weight);
+                    continue;
+                }
                 bool known = false;
                 foreach (var parameter in parameters)
-                    if (parameter.nameHash == hash && parameter.type == type) known = true;
+                    if (parameter.nameHash == hash && parameter.type == type) known = IsParameterSynchronized(hash);
                 // A replica can receive state before its visual controller is ready. Consume the payload regardless.
                 switch (type)
                 {
@@ -209,10 +249,26 @@ namespace AtlasNet
         {
             lastValues.Clear();
             foreach (var parameter in animator.parameters)
-                if (parameter.type != AnimatorControllerParameterType.Trigger)
+                if (parameter.type != AnimatorControllerParameterType.Trigger && IsParameterSynchronized(parameter.nameHash))
                     lastValues[parameter.nameHash] = ReadParameter(parameter);
             for (int layer = 0; layer < animator.layerCount; layer++)
+            {
                 lastStates[layer] = PresentState(layer).fullPathHash;
+                if (synchronizeLayerWeights) lastWeights[layer] = animator.GetLayerWeight(layer);
+            }
+        }
+
+        private void WriteWeights(NetWriter output, bool changedOnly)
+        {
+            for (int layer = 1; layer < animator.layerCount; layer++)
+            {
+                float weight = animator.GetLayerWeight(layer);
+                if (changedOnly && weight == lastWeights[layer]) continue;
+                output.Write(layer);
+                output.Write(LayerWeight);
+                output.Write(weight);
+                if (changedOnly) lastWeights[layer] = weight;
+            }
         }
 
         private object ReadParameter(AnimatorControllerParameter parameter)
