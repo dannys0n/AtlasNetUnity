@@ -239,6 +239,10 @@ public partial class NativeShardBackend
             Tick++;
             manager.TickBackendReplicas();
         }
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // Web has no native send thread. Drain commands even on frames without a replica tick.
+        if (client == active) active.FlushWebSocket();
+#endif
     }
 
     private void SamplePing(double now)
