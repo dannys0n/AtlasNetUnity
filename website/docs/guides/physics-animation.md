@@ -56,7 +56,7 @@ Put `NetworkAnimator` on the network root and assign the intended Animator, even
 
 Choose **Authority Mode = Owner** for deliberately owner-authored presentation, or **Server** when authoritative gameplay drives animation. Bool/int/float parameters and changed layer states are synchronized by the component.
 
-Uncheck parameters that should stay local. State changes still replicate even when a local parameter causes them. Enable **Synchronize Layer Weights** on matching builds for additional layers. Developer Reference 03 shows both settings.
+Uncheck parameters that should stay local. Parameters driven by an active animation curve are automatically excluded from updates and snapshots. State changes still replicate even when a local parameter causes them. Enable **Synchronize Layer Weights** on matching builds for additional layers. Developer Reference 03 shows both settings.
 
 Before networking, a trigger might be:
 
@@ -71,6 +71,8 @@ networkAnimator.SetTrigger("Reload");
 ```
 
 `networkAnimator` is your assigned `NetworkAnimator` reference. Only its configured writer should call it. Ordinary `Animator.SetTrigger` can be consumed before a networking sample catches it and is not enough to guarantee a replicated event.
+
+Call NetworkAnimator.ResetTrigger("Reload") on the writer to cancel a pending trigger. Both SetTrigger and ResetTrigger also accept an Animator.StringToHash result. Resetting does not rewind an active transition.
 
 ## What animation replication does not cover
 

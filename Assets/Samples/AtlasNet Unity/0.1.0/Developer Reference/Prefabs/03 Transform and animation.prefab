@@ -13,6 +13,7 @@ GameObject:
   - component: {fileID: 35741917429898922}
   - component: {fileID: 7918226342213608543}
   - component: {fileID: 3285809412937626647}
+  - component: {fileID: 816533843451193121}
   m_Layer: 0
   m_Name: 03 Transform and animation
   m_TagString: Untagged
@@ -45,9 +46,9 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: a1000000000000000000000000000001, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkObject
-  prefabId: 
+  prefabId:
   synchronizeTransform: 1
 --- !u!114 &35741917429898922
 MonoBehaviour:
@@ -59,7 +60,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: a1000000000000000000000000000003, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkTransform
   target: {fileID: 0}
   inLocalSpace: 0
@@ -112,7 +113,7 @@ Animator:
   m_LinearVelocityBlending: 0
   m_StabilizeFeet: 0
   m_AnimatePhysics: 0
-  m_WarningMessage: 
+  m_WarningMessage:
   m_HasTransformHierarchy: 1
   m_AllowConstantClipSamplingOptimization: 1
   m_KeepAnimatorStateOnDisable: 0
@@ -127,7 +128,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: caedc8230d75ceb489644b3b5bfb65d5, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkAnimator
   animator: {fileID: 7918226342213608543}
   writer: 0
@@ -135,3 +136,15 @@ MonoBehaviour:
   synchronizeLayerWeights: 1
   excludedParameters:
   - LocalPreview
+--- !u!114 &816533843451193121
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 7532858690091233648}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a6656d3b3abc0af4997341c5fdc095b5, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Assembly-CSharp::AtlasNet.Samples.DeveloperReference.AnimationExamples

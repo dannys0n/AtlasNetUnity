@@ -87,7 +87,7 @@ Manual serialization must have a matching read/write layout. The framework does 
 | `NetworkTransform` | Inspector target, position, rotation, optional scale, independent `TransformWriter.Server`/`Owner`, interpolation, `UseHalfFloatPrecision` |
 | `NetworkRigidbody` | Root physics with matching transform writers, optional automatic kinematic handling on authority change and despawn |
 | `PredictedCharacterController`, `PredictedBehaviour<TInput, TState>` | Provisional [client prediction API](../guides/prediction.md) for built-in and custom motors |
-| `NetworkAnimator` | Animator reference, `AnimatorWriter.Server`/`Owner`, `SetTrigger(string)`, `SetTrigger(int)`, `IsParameterSynchronized(int)` |
+| `NetworkAnimator` | Animator reference, `AnimatorWriter.Server`/`Owner`, `SetTrigger(string)`, `SetTrigger(int)`, `ResetTrigger(string)`, `ResetTrigger(int)`, `IsParameterSynchronized(int)` |
 | `NetworkInterestSource` | Native player prefab `Radius` and `ExitPadding` |
 
 Some configuration is serialized Inspector data rather than public setters. See [component setup](../guides/prefabs-components.md) instead of assuming NGO's entire runtime configuration API exists.

@@ -6,7 +6,7 @@ Browse **Prefabs** directly or open **Scenes/DeveloperReference** and expand the
 | --- | --- | --- |
 | 01 Session and diagnostics | AtlasNetManager prefab, NetworkManager, AtlasNetTransport, NetworkDiagnostics, NetworkSimulator | SessionExamples for local startup, joining and shutdown |
 | 02 Gameplay snippets | NetworkObject and four behaviours on the same root | LifecycleExamples, ReplicatedState, RpcExamples and SpawnExamples |
-| 03 Transform and animation | NetworkTransform with separate writers and NetworkAnimator with a Wave trigger | Inspect the animator controller and its parameters |
+| 03 Transform and animation | NetworkTransform with separate writers and NetworkAnimator with a Wave trigger | AnimationExamples for setting and cancelling a trigger |
 | 04 Server physics | Rigidbody, NetworkRigidbody and server-written position and rotation | Compare both transform writers with 03 |
 | 05 Interest and worker handoff | NetworkInterestSource and authority-only state | HandoffState for transferring a cooldown between workers |
 | 06 Predicted character | CharacterController and PredictedCharacterController | Inspect the direct child assigned to Visual Root |
@@ -34,12 +34,9 @@ if (IsOwner)
 
 **02 Gameplay snippets** — Select NetworkObject. Synchronize Transform supplies the initial root pose for a native replica. Turn it off for an object that supplies its own placement. NetworkTransform channels still apply independently. During play, compare Is Owned By Server (no client owner) with Has Simulation Authority (this worker runs the object). Is Ghost identifies another worker’s copy on a server.
 
-**03 Transform and animation** — The root has separate position and rotation writers. Expand Advanced for compression, send cadence and interpolation tuning. In NetworkAnimator, Wave is checked and LocalPreview is unchecked. The Overlay layer demonstrates weight synchronization. This controller contains no animation clips. From a NetworkBehaviour on the configured server writer, send the trigger by name or hash.
+**03 Transform and animation** — The root has separate position and rotation writers. Expand Advanced for compression, send cadence and interpolation tuning. In NetworkAnimator, Wave is checked and LocalPreview is unchecked. The Overlay layer demonstrates weight synchronization. This controller contains no animation clips. Open AnimationExamples on this prefab for the writer check and both trigger operations. SetTrigger and ResetTrigger accept a name or a hash.
 
-```csharp
-if (HasAuthority)
-    GetComponent<NetworkAnimator>().SetTrigger(Animator.StringToHash("Wave"));
-```
+ResetTrigger clears a pending trigger. It cannot rewind an animation already playing. Trigger events are never replayed from a late-join snapshot. AtlasNet automatically skips parameters while an animation curve controls them, even when their Inspector checkbox is enabled. Layer states still synchronize.
 
 **04 Server physics** — Compare the two server writers with 03. Use Configure NetworkTransform for Rigidbody if setting up a new root. Auto Update Kinematic State follows authority. Auto Set Kinematic On Despawn parks the body when pooled. With automatic updates disabled you must restore the desired mode on reuse.
 
