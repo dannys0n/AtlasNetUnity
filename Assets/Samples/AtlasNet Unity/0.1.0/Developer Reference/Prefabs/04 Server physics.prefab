@@ -48,6 +48,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkObject
   prefabId: 
+  synchronizeTransform: 1
 --- !u!114 &9165546036524620224
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -133,5 +134,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c34e53bf65444f729b2addfc7b658c9b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkRigidbody
+  autoUpdateKinematicState: 1
+  autoSetKinematicOnDespawn: 1
   maxRemotePushSpeed: 3
   maxRemotePushForce: 30

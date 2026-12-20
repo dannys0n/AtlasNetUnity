@@ -48,6 +48,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkObject
   prefabId: 
+  synchronizeTransform: 1
 --- !u!114 &35741917429898922
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -131,3 +132,6 @@ MonoBehaviour:
   animator: {fileID: 7918226342213608543}
   writer: 0
   sendIntervalTicks: 1
+  synchronizeLayerWeights: 1
+  excludedParameters:
+  - LocalPreview

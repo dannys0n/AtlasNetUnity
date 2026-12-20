@@ -30,12 +30,20 @@ if (IsOwner)
     GetComponent<PredictedCharacterController>().SetInput(move, yaw);
 ```
 
-On 03 the Animator uses a server writer. Use the network component for trigger events. The controller illustrates parameter wiring only and contains no animation clips.
+## Inspect the component settings
+
+**02 Gameplay snippets** — Select NetworkObject. Synchronize Transform supplies the initial root pose for a native replica. Turn it off for an object that supplies its own placement. NetworkTransform channels still apply independently. During play, compare Is Owned By Server (no client owner) with Has Simulation Authority (this worker runs the object). Is Ghost identifies another worker’s copy on a server.
+
+**03 Transform and animation** — The root has separate position and rotation writers. Expand Advanced for compression, send cadence and interpolation tuning. In NetworkAnimator, Wave is checked and LocalPreview is unchecked. The Overlay layer demonstrates weight synchronization. This controller contains no animation clips. From a NetworkBehaviour on the configured server writer, send the trigger by name or hash.
 
 ```csharp
 if (HasAuthority)
-    GetComponent<NetworkAnimator>().SetTrigger("Wave");
+    GetComponent<NetworkAnimator>().SetTrigger(Animator.StringToHash("Wave"));
 ```
+
+**04 Server physics** — Compare the two server writers with 03. Use Configure NetworkTransform for Rigidbody if setting up a new root. Auto Update Kinematic State follows authority. Auto Set Kinematic On Despawn parks the body when pooled. With automatic updates disabled you must restore the desired mode on reuse.
+
+**05 Interest and worker handoff** — Copy NetworkInterestSource onto the registered player prefab root. This inactive example alone changes nothing. With the example settings a replica enters at 8 units and leaves beyond 9. Use the updated UnityShard module on every worker. Editor loopback has one local player and cannot demonstrate cross-worker filtering.
 
 Use the session and entity identifiers supplied by your gameplay code to look up a local replica or inspect transport metrics.
 
