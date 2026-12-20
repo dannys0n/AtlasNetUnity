@@ -12,9 +12,11 @@ On the same prefab root, add:
 - `NetworkTransform`, targeting that root, with position and rotation enabled
 - `NetworkRigidbody`
 
-Set **both transform writers to Server**. A root targeting a child or an owner-written rotation channel fails the Rigidbody component's setup checks.
+Set **both transform writers to Server**. For server physics use **Configure NetworkTransform for Rigidbody** with the position writer set to Server. Both channels must target the root and share a writer.
 
 `NetworkRigidbody` makes non-authoritative copies kinematic. Only the currently authoritative worker runs dynamic physics; clients and worker ghosts follow replicated transforms. It also transfers linear and angular velocity during local handoff. The authoritative body retains its prefab's Rigidbody interpolation setting; remote motion is handled by transform replication.
+
+**Auto Update Kinematic State** follows authority changes. **Auto Set Kinematic On Despawn** parks a pooled body. If you disable automatic updates, restore the desired mode yourself on reuse.
 
 ## Apply physics only on authority
 
@@ -53,6 +55,8 @@ The separate `PhysicsDemo` is the starting place for observing these constraints
 Put `NetworkAnimator` on the network root and assign the intended Animator, even if it lives in a child. Add one networking component per independently synchronized Animator.
 
 Choose **Authority Mode = Owner** for deliberately owner-authored presentation, or **Server** when authoritative gameplay drives animation. Bool/int/float parameters and changed layer states are synchronized by the component.
+
+Uncheck parameters that should stay local. State changes still replicate even when a local parameter causes them. Enable **Synchronize Layer Weights** on matching builds for additional layers. Developer Reference 03 shows both settings.
 
 Before networking, a trigger might be:
 

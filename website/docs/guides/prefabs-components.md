@@ -21,7 +21,7 @@ Player prefab root
 ├── CharacterController
 ├── OwnerMovement
 ├── NetworkTransform
-├── NetworkInterestSource (optional local-worker interest)
+├── NetworkInterestSource (optional native player interest)
 └── Character (Animator)
 ```
 
@@ -46,6 +46,8 @@ The default player must also be registered. Leaving it empty is valid if you wan
 Every instance must use matching prefab registrations, behaviour order, variable fields, and RPC signatures. Do not run one client with yesterday's prefab against today's server.
 
 :::warning Scene placement is not network spawning
+**Synchronize Transform** includes the initial native replica root position and rotation. Disable it for custom placement. A NetworkTransform still synchronizes its own enabled channels. Use matching client and shard builds.
+
 Putting a `NetworkObject` in a scene or calling ordinary `Instantiate` does not automatically register/spawn a network entity. Use the manager's spawn APIs. Automatic NGO-style in-scene object discovery is not implemented.
 :::
 
@@ -98,7 +100,7 @@ For a physics player, keep owner-written look on a separate visual/aim pivot. Do
 | `NetworkSimulator` | Exercise the native client receive path with simulated network conditions on the manager |
 | `NetworkRigidbody` | Server-simulated dynamic 3D physics; requires root `Rigidbody` and server/server `NetworkTransform` |
 | `NetworkAnimator` | Replicate one Animator's parameters/states; use its `SetTrigger` for trigger events |
-| `NetworkInterestSource` | Provide a radius and exit padding for backends that consume this component |
+| `NetworkInterestSource` | Configure native player entry radius and exit padding on the registered player prefab root |
 | `LocalDebugView` | Optional sample visualization, not a registered network prefab |
 
 Only enable the owning player's camera, audio listener, input, and HUD. Remote visuals must use ordinary world depth testing; networking will not fix a first-person overlay shader that draws other players through walls.

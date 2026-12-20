@@ -41,8 +41,8 @@ See [manager source](https://github.com/dannys0n/AtlasNetUnity/blob/main/Package
 
 | Surface | Common members |
 | --- | --- |
-| `NetworkObject` | `EntityId`, `PrefabId`, `OwnerSession`, `SimulationWorker`, `AuthorityEpoch`, `IsSpawned`, `IsOwner`, `HasAuthority`, `Manager`, `Despawn()` |
-| `NetworkBehaviour` | `NetworkObject`, `NetworkManager`, `IsSpawned`, `IsOwner`, `HasAuthority`, `IsServer`, `IsClient`, `IsHost`, `OwnerSession` |
+| `NetworkObject` | `EntityId`, `PrefabId`, `OwnerSession`, `SimulationWorker`, `AuthorityEpoch`, `SynchronizeTransform`, `IsPlayerObject`, `IsLocalPlayer`, `IsGhost`, `IsOwnedByServer`, `IsSpawned`, `IsOwner`, `HasAuthority`, `Manager`, `Despawn()` |
+| `NetworkBehaviour` | `NetworkObject`, `NetworkManager`, `IsSpawned`, `IsPlayerObject`, `IsGhost`, `IsOwnedByServer`, `IsOwner`, `HasAuthority`, `IsServer`, `IsClient`, `IsHost`, `OwnerSession` |
 | Public overridable lifecycle | `OnNetworkSpawn()`, `OnNetworkDespawn()`, `OnNetworkTick()`, `OnSimulationAuthorityChanged()` |
 | Protected handoff hooks | `WriteHandoffState(NetWriter)`, `ReadHandoffState(NetReader)` |
 | Protected advanced snapshot hooks | `WriteExtraSnapshot(NetWriter)`, `ReadExtraSnapshot(NetReader)` |
@@ -85,10 +85,10 @@ Manual serialization must have a matching read/write layout. The framework does 
 | --- | --- |
 | `NetworkPrefabsList` | Reusable `.asset` prefab references, assigned on the manager |
 | `NetworkTransform` | Inspector target, position, rotation, optional scale, independent `TransformWriter.Server`/`Owner`, interpolation, `UseHalfFloatPrecision` |
-| `NetworkRigidbody` | Root dynamic physics, server/server transform, automatic kinematic replica handling |
+| `NetworkRigidbody` | Root physics with matching transform writers, optional automatic kinematic handling on authority change and despawn |
 | `PredictedCharacterController`, `PredictedBehaviour<TInput, TState>` | Provisional [client prediction API](../guides/prediction.md) for built-in and custom motors |
-| `NetworkAnimator` | Animator reference, `AnimatorWriter.Server`/`Owner`, `SetTrigger(string)` |
-| `NetworkInterestSource` | Local-demo `Radius` and `ExitPadding` |
+| `NetworkAnimator` | Animator reference, `AnimatorWriter.Server`/`Owner`, `SetTrigger(string)`, `SetTrigger(int)`, `IsParameterSynchronized(int)` |
+| `NetworkInterestSource` | Native player prefab `Radius` and `ExitPadding` |
 
 Some configuration is serialized Inspector data rather than public setters. See [component setup](../guides/prefabs-components.md) instead of assuming NGO's entire runtime configuration API exists.
 
