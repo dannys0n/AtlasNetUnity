@@ -5,7 +5,7 @@ description: Install AtlasNet Unity through Unity Package Manager and import its
 
 ## Requirements
 
-Use the repository's Unity **6000.6.2f1** version for the closest match to these examples. The package declares Unity `6000.0` as its minimum, but broader version compatibility needs separate testing.
+Use the repository's Unity **6000.7.1f1** version for the closest match to these examples. The package declares Unity `6000.0` as its minimum, but broader version compatibility needs separate testing.
 
 No AtlasNet service, Docker container, WSL setup, or other networking framework is required for the local demo. The package does not depend on NGO, FishNet, or Multiplayer Play Mode.
 

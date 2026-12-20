@@ -79,7 +79,7 @@ Attach this behaviour beside a `NetworkObject` on a registered, spawned prefab. 
 
 ## Current scope
 
-The Git package on `main` is version **0.6.0**. The repository project uses Unity **6000.6.2f1**. The package declares Unity **6000.0** as its minimum.
+The Git package on `main` is version **0.6.1**. The repository project uses Unity **6000.7.1f1**. The package declares Unity **6000.0** as its minimum.
 
 The [Native Soccer deployment](./deployment/native-soccer.md) accepts native UDP and browser WebSocket clients in the same world. The framework includes replicated transforms and animation, RPCs, network variables, spatial interest, and shard handoffs. [Client prediction](./guides/prediction.md) supports a built-in character controller and custom motors. Its API is provisional.
 
