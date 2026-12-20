@@ -272,7 +272,7 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
             if (!replica.TryGetComponent(out AtlasNet.Samples.Soccer.SoccerMatch match)) continue;
             manager.TryGetPeerMetrics(default, out _, out float ping);
             Debug.Log($"Soccer session={manager.LocalSession.Value} ball={replica.EntityId.Value} " +
-                $"worker={replica.SimulationWorker} epoch={replica.AuthorityEpoch} " +
+                $"worker={replica.SimulationShardId} epoch={replica.AuthorityEpoch} " +
                 $"position={replica.transform.position:F2} blue={match.BlueScore.Value} orange={match.OrangeScore.Value} ping={ping:F1}ms");
             break;
         }
@@ -345,7 +345,7 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
             foreach (var replica in manager.SpawnedObjects)
             {
                 if (!replica.IsOwner) continue;
-                GUILayout.Label($"Entity {replica.EntityId}  |  Worker {replica.SimulationWorker}  |  Epoch {replica.AuthorityEpoch}");
+                GUILayout.Label($"Entity {replica.EntityId}  |  Worker {replica.SimulationShardId}  |  Epoch {replica.AuthorityEpoch}");
                 GUILayout.Label($"Position {replica.transform.position:F2}");
                 break;
             }

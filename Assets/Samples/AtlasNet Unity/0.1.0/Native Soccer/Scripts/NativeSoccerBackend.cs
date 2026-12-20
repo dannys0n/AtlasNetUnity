@@ -7,6 +7,10 @@ using EntityId = AtlasNet.EntityId;
 
 internal sealed class NativeSoccerBackend : NativeShardBackend
 {
+    internal const uint RemoteBallContactMethod = 2;
+    internal const uint LoadMoveMethod = 3;
+    protected override bool SupportsClientExtension => true;
+    private double nextBallContactProbe;
     private readonly Dictionary<EntityId, double> lastRemoteContacts = new();
     private readonly bool traceRemoteContacts =
         Environment.GetEnvironmentVariable("ATLASNET_SOCCER_TRACE_REMOTE_CONTACT") == "1";
@@ -15,18 +19,22 @@ internal sealed class NativeSoccerBackend : NativeShardBackend
         : base(manager, observerPrefab) { }
 
 
-    protected override byte GetAdmissionTeam(NetworkObject obj) =>
+    protected override byte GetAdmissionMetadata(NetworkObject obj) =>
         obj.TryGetComponent(out SoccerPlayer player) ? (byte)player.Team : (byte)0;
 
     protected override void OnReplicaRemoved(EntityId id) => lastRemoteContacts.Remove(id);
-    protected override void OnStopped() => lastRemoteContacts.Clear();
+    protected override void OnStopped()
+    {
+        nextBallContactProbe = 0;
+        lastRemoteContacts.Clear();
+    }
 
-    protected override void ReceiveSampleAuthorityCommand(NetworkObject obj, uint method, byte[] arguments)
+    protected override void OnShardCommand(NetworkObject obj, uint method, byte[] arguments)
     {
         if (method == RemoteBallContactMethod) ApplyRemoteBallContact(obj, arguments);
     }
 
-    protected override void ReceiveSampleClientCommand(NetworkObject obj, uint method, byte[] arguments)
+    protected override void OnClientCommand(NetworkObject obj, uint method, byte[] arguments)
     {
         if (method == LoadMoveMethod && arguments.Length == 8 && obj.TryGetComponent(out SoccerPlayer bot))
         {
@@ -37,8 +45,10 @@ internal sealed class NativeSoccerBackend : NativeShardBackend
             ReportRemoteBallContact(obj, arguments);
     }
 
-    protected override void ProbeSampleContact()
+    protected override void OnClientPoll(double now)
     {
+        if (now < nextBallContactProbe) return;
+        nextBallContactProbe = now + .08;
         AtlasNet.Samples.Soccer.SoccerBall ball = null;
         NetworkObject player = null;
         foreach (var obj in manager.SpawnedObjects)
@@ -47,7 +57,7 @@ internal sealed class NativeSoccerBackend : NativeShardBackend
                 player = obj;
             if (obj.TryGetComponent(out AtlasNet.Samples.Soccer.SoccerBall candidate)) ball = candidate;
         }
-        if (!player || !ball || player.SimulationWorker == ball.NetworkObject.SimulationWorker ||
+        if (!player || !ball || player.SimulationShardId == ball.NetworkObject.SimulationShardId ||
             !player.TryGetComponent(out CapsuleCollider capsule)) return;
 
         if (!AtlasNet.Samples.Soccer.SoccerBall.TryGetContactCapsule(capsule,
@@ -55,7 +65,7 @@ internal sealed class NativeSoccerBackend : NativeShardBackend
         // The local player's collider can be disabled for physics on a native
         // replica. Query its geometry directly and retry while contact is plausible.
         if (!ball.IsWithinContactReach(center, halfSegment, radius, .65f) ||
-            !CanSendSampleCommand) return;
+            !CanSendClientCommand) return;
         SendClientCommand(AdapterBehaviour, RemoteBallContactMethod, writer => writer.Write(ball.NetworkObject.EntityId.Value));
     }
 

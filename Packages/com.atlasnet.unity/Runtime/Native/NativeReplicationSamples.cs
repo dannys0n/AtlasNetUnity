@@ -1,9 +1,11 @@
 using System;
 using System.Buffers.Binary;
+using System.ComponentModel;
 
 namespace AtlasNet.Native
 {
     /// <summary>Wire-format helpers for lightweight native clients that consume replication without Unity replicas.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
     public static class NativeReplicationSamples
     {
         public static bool IsNewer(uint tick, uint previous, bool allowSameTick = false)

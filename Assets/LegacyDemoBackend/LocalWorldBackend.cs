@@ -7,7 +7,7 @@ using Debug = UnityEngine.Debug;
 namespace AtlasNet
 {
     // Development implementation of the semantic backend interface. Wire packets stay here.
-    internal sealed partial class LocalWorldBackend : IWorldBackend, IHandoffDebugProvider, IFlushableWorldBackend, ILocalWorkerDrainProvider, IWorldBackendTelemetry
+    internal sealed partial class LocalWorldBackend : IWorldBackend, IShardDiagnostics, IHandoffDebugProvider, IFlushableWorldBackend, ILocalWorkerDrainProvider, IWorldBackendTelemetry
     {
         private enum Packet : byte { Welcome = 1, Spawn = 2, Despawn = 3, Variable = 4, Rpc = 5, Transform = 6, Hide = 7, Animator = 8,
             ClientHello = 9, WorkerHello = 10, WorkerWelcome = 11, WorkerSpawn = 12, WorkerPrepare = 13,
@@ -15,7 +15,7 @@ namespace AtlasNet
             WorkerVariable = 18, WorkerOutboundRpc = 19, AuthorityChange = 20,
             WorkerExportRequest = 21, WorkerExport = 22, WorkerAbort = 23, WorkerAnimator = 24,
             WorkerRegion = 25, WorkerRegionRequest = 26, WorkerSpawnRequest = 27, WorkerDespawnRequest = 28,
-            WorkerInteractionRpc = 29, ClientDebugRegionRequest = 30, ClientDebugRegion = 31, WorkerState = 32, NamedMessage = 33, ClientReady = 34, ClientRoster = 35, DisconnectNotice = 36 }
+            WorkerInteractionRpc = 29, ClientDebugRegionRequest = 30, ClientDebugRegion = 31, WorkerState = 32, NamedMessage = 33, ClientReady = 34, ClientRoster = 35, DisconnectNotice = 36, OwnerChange = 37, ParentChange = 38 }
         private const ushort LocalProtocolVersion = 18;
         private readonly NetworkManager runtime;
         private NetworkObject playerPrefab => runtime.playerPrefab;
@@ -28,6 +28,7 @@ namespace AtlasNet
         private Dictionary<EntityId, NetworkObject> spawned => runtime.Replicas;
         private readonly Dictionary<EntityId, HashSet<SessionId>> hidden = new Dictionary<EntityId, HashSet<SessionId>>();
         private readonly List<NetworkObject> tickObjects = new List<NetworkObject>();
+        private readonly InMemoryWorldStateStore worldState = new InMemoryWorldStateStore();
         private IMessageTransport transport;
         private ulong nextEntity = 1;
         private float accumulator;
@@ -38,6 +39,9 @@ namespace AtlasNet
         public bool IsClient { get; private set; }
         public bool IsHost => IsServer && IsClient;
         public bool IsRunning => transport != null;
+        public IWorldStateStore WorldState => worldState;
+        public bool SupportsNamedMessages => !isWorker;
+        public int MaxNamedMessagePayloadSize => CustomMessagingManager.MaxPayloadSize;
         public SessionId LocalSession { get; private set; }
         public uint Tick { get; private set; }
         public int TickRate => tickRate;
@@ -163,6 +167,7 @@ namespace AtlasNet
             recentlyDespawnedOwners.Clear();despawnedOwnerOrder.Clear();
             retiredWorkers.Clear(); retiredWorkerOrder.Clear();
             hidden.Clear();
+            worldState.Clear();
             clientSessions.Clear();
             clientResidents.Clear();
             workerSessions.Clear();
@@ -195,7 +200,7 @@ namespace AtlasNet
             if (!IsRunning) return;
             ExpireDisconnects();
             if (!IsRunning) return;
-            accumulator += deltaTime;
+            accumulator += deltaTime * (IsClient && !IsServer ? runtime.ClientTickRateScale : 1f);
             float interval = 1f / tickRate;
             while (accumulator >= interval)
             {
@@ -771,6 +776,23 @@ namespace AtlasNet
                             break;
                         case Packet.AuthorityChange:
                             if (!IsServer) ReceiveAuthorityChange(reader);
+                            break;
+                        case Packet.OwnerChange:
+                            if (!IsServer || isWorker)
+                            {
+                                EntityId ownedId = reader.ReadEntityId();
+                                SessionId newOwner = reader.ReadSessionId();
+                                runtime.SetBackendReplicaOwner(ownedId, newOwner);
+                            }
+                            break;
+                        case Packet.ParentChange:
+                            if (!IsServer || isWorker)
+                            {
+                                EntityId childId = reader.ReadEntityId();
+                                EntityId parentId = reader.ReadEntityId();
+                                bool worldStays = reader.ReadBool();
+                                runtime.SetBackendReplicaParent(childId, parentId, worldStays);
+                            }
                             break;
                         case Packet.WorkerExportRequest:
                             if (isWorker) ReceiveWorkerExportRequest(reader);

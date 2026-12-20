@@ -312,7 +312,7 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                     using var writer = new NetWriter();
                     writer.Write(movement.x);
                     writer.Write(movement.y);
-                    if (!Send(NativeShardBackend.LoadMoveMethod, writer, NetworkDelivery.UnreliableSequenced)) return false;
+                    if (!Send(NativeSoccerBackend.LoadMoveMethod, writer, NetworkDelivery.UnreliableSequenced)) return false;
                     lastMovement = movement;
                     movementHeartbeat = now + .08;
                 }
@@ -322,7 +322,7 @@ internal sealed class NativeSoccerLoadClients : IDisposable
                 nextContact = now + .1;
                 using var writer = new NetWriter();
                 writer.Write(ball);
-                if (!Send(NativeShardBackend.RemoteBallContactMethod, writer, NetworkDelivery.UnreliableSequenced)) return false;
+                if (!Send(NativeSoccerBackend.RemoteBallContactMethod, writer, NetworkDelivery.UnreliableSequenced)) return false;
             }
             return true;
         }

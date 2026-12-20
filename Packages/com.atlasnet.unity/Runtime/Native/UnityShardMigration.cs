@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using AtlasNet;
-using Newtonsoft.Json.Linq;
+using AtlasNet.Native;
 using EntityId = AtlasNet.EntityId;
 
 // Owned by the dedicated server adapter and called on Unity's simulation thread.
@@ -22,32 +22,40 @@ internal sealed class UnityShardMigration
     private readonly Func<EntityId, byte[]> capture;
     private readonly Action<EntityId, bool> setFrozen;
     private readonly Action<EntityId, byte[]> restore;
+    private readonly Func<EntityId, bool> isGhost;
     private readonly Dictionary<Guid, Transfer> transfers = new();
     private readonly HashSet<EntityId> pending = new();
 
     public UnityShardMigration(NetworkManager manager, Func<EntityId, byte[]> capture,
         Action<EntityId, bool> setFrozen,
-        Action<EntityId, byte[]> restore)
+        Action<EntityId, byte[]> restore,
+        Func<EntityId, bool> isGhost = null)
     {
         this.manager = manager;
         this.capture = capture;
         this.setFrozen = setFrozen;
         this.restore = restore;
+        this.isGhost = isGhost ?? (_ => false);
     }
 
-    public bool Handle(JObject request, JObject reply)
+    public bool Handle(UnityShardBinaryCodec.MigrationPacket request, out byte[] replySnapshot)
     {
-        string type = request.Value<string>("type");
-        var operation = type switch
+        replySnapshot = null;
+        Phase operation;
+        bool extract;
+        switch (request.Operation)
         {
-            "prepare_extract" or "prepare_restore" => Phase.Prepared,
-            "commit_extract" or "commit_restore" => Phase.Committed,
-            "abort_extract" or "abort_restore" => Phase.Aborted,
-            _ => throw new ArgumentException("Unknown migration operation.", nameof(request))
-        };
-        bool extract = type.EndsWith("_extract", StringComparison.Ordinal);
-        var entity = new EntityId(request.Value<ulong>("entity"));
-        if (entity.Value == 0 || !Guid.TryParse(request.Value<string>("transfer"), out var id) || id == Guid.Empty)
+            case UnityShardBinaryCodec.MigPrepareExtract: operation = Phase.Prepared; extract = true; break;
+            case UnityShardBinaryCodec.MigPrepareRestore: operation = Phase.Prepared; extract = false; break;
+            case UnityShardBinaryCodec.MigCommitExtract: operation = Phase.Committed; extract = true; break;
+            case UnityShardBinaryCodec.MigCommitRestore: operation = Phase.Committed; extract = false; break;
+            case UnityShardBinaryCodec.MigAbortExtract: operation = Phase.Aborted; extract = true; break;
+            case UnityShardBinaryCodec.MigAbortRestore: operation = Phase.Aborted; extract = false; break;
+            default: return false;
+        }
+
+        var entity = new EntityId(request.Entity);
+        if (entity.Value == 0 || !Guid.TryParse(request.TransferUuid, out var id) || id == Guid.Empty)
             return false;
 
         if (!transfers.TryGetValue(id, out var transfer))
@@ -58,11 +66,11 @@ internal sealed class UnityShardMigration
                 return true;
             }
 
-            if (operation != Phase.Prepared || pending.Contains(entity) ||
-                manager.TryGet(entity, out _) != extract)
+            bool hasAuthoritative = manager.TryGet(entity, out _) && !isGhost(entity);
+            if (operation != Phase.Prepared || pending.Contains(entity) || hasAuthoritative != extract)
                 return false;
 
-            byte[] snapshot = extract ? capture(entity) : ReadSnapshot(request);
+            byte[] snapshot = extract ? capture(entity) : request.Snapshot;
             if (snapshot == null || snapshot.Length > MaxSnapshotBytes) return false;
             if (extract) setFrozen(entity, true);
             transfer = new Transfer { Entity = entity, Extract = extract, Snapshot = snapshot };
@@ -76,10 +84,14 @@ internal sealed class UnityShardMigration
 
         if (operation == Phase.Prepared && transfer.Phase == Phase.Prepared)
         {
-            if (extract) reply["snapshot"] = WriteSnapshot(transfer.Snapshot);
-            else if (ReadSnapshot(request) is not byte[] repeated ||
-                !repeated.AsSpan().SequenceEqual(transfer.Snapshot))
+            if (extract)
+            {
+                replySnapshot = transfer.Snapshot;
+            }
+            else if (request.Snapshot == null || !request.Snapshot.AsSpan().SequenceEqual(transfer.Snapshot))
+            {
                 return false;
+            }
             return true;
         }
 
@@ -97,24 +109,5 @@ internal sealed class UnityShardMigration
         transfer.Snapshot = null;
         pending.Remove(entity);
         return true;
-    }
-
-    private static byte[] ReadSnapshot(JObject request)
-    {
-        if (request["snapshot"] is not JArray array || array.Count > MaxSnapshotBytes) return null;
-        var snapshot = new byte[array.Count];
-        for (int i = 0; i < snapshot.Length; i++)
-        {
-            if (array[i].Type != JTokenType.Integer || !byte.TryParse(array[i].ToString(), out snapshot[i]))
-                return null;
-        }
-        return snapshot;
-    }
-
-    private static JArray WriteSnapshot(byte[] snapshot)
-    {
-        var result = new JArray();
-        foreach (byte value in snapshot) result.Add(value);
-        return result;
     }
 }

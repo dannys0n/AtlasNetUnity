@@ -18,7 +18,7 @@ public partial class NativeShardBackend
     public const byte AdapterBehaviour = byte.MaxValue;
     private const uint PingProbeMethod = 1;
     private const byte SessionSupportsPing = 1;
-    private const byte SessionSupportsRemoteContact = 2;
+    private const byte SessionSupportsExtension = 2;
     private const byte SessionSupportsScaleInterest = 4;
     private const byte SessionSupportsOwnedObjects = 8;
     private const uint OwnedObjectCommand = 0x415510;
@@ -26,12 +26,10 @@ public partial class NativeShardBackend
     private bool routesOwnedObjects;
     private bool scaleInterestSupported;
     private readonly System.Collections.Generic.HashSet<EntityId> visibleScaleEntities = new();
-    public const uint RemoteBallContactMethod = 2;
-    public const uint LoadMoveMethod = 3;
-    public const uint ScalePoseMethod = 4;
     public const uint ReadyMethod = 5;
-    private bool remoteContactSupported;
-    private double nextBallContactProbe;
+    private const uint NamedMessageMethod = 6;
+    private const uint OwnerVariableMethod = 7;
+    private bool clientExtensionEnabled;
     private const double PingInterval = 1;
     private const double PingTimeout = 4;
     private readonly System.Collections.Generic.HashSet<EntityId> hiddenReplicas = new();
@@ -49,6 +47,7 @@ public partial class NativeShardBackend
     {
         public readonly ConcurrentQueue<byte[]> Incoming = new();
         public readonly ConcurrentQueue<byte[]> Outgoing = new();
+        public readonly AutoResetEvent OutgoingReady = new(false);
         public volatile bool Stopping;
         public volatile string Error;
         public long BytesSent;
@@ -73,14 +72,15 @@ public partial class NativeShardBackend
                         Interlocked.Add(ref BytesSent, packet.Length);
                     }
                     // Never dequeue a native packet that cannot fit. Continue draining commands during scene loads.
-                    if (Incoming.Count >= 512) { Thread.Sleep(2); continue; }
+                    if (Incoming.Count >= 512) { OutgoingReady.WaitOne(2); continue; }
                     var result = NativeClient.anu_receive(handle, buffer, (uint)buffer.Length, out uint size);
-                    if (result == NativeClient.Result.Empty) { Thread.Sleep(2); continue; }
+                    if (result == NativeClient.Result.Empty) { OutgoingReady.WaitOne(2); continue; }
                     if (result != NativeClient.Result.Ok) throw new IOException("AtlasNet ingress receive failed.");
                     Incoming.Enqueue(new ReadOnlySpan<byte>(buffer, 0, (int)size).ToArray());
                 }
             }
             catch (Exception error) { Error = error.Message; }
+            finally { OutgoingReady.Dispose(); }
         }
 #endif
     }
@@ -99,7 +99,7 @@ public partial class NativeShardBackend
     private readonly System.Collections.Generic.Dictionary<EntityId,
         System.Collections.Generic.Dictionary<(byte, uint), (uint Epoch, uint Sequence)>> rpcStreams = new();
 
-    public float TickInterpolation => 1f;
+    public float TickInterpolation => manager != null ? Mathf.Clamp01(accumulated * manager.TickRate) : 1f;
 
     public bool TryGetPeerMetrics(SessionId session, out long sent, out float ping)
     {
@@ -145,6 +145,7 @@ public partial class NativeShardBackend
             client.CloseWebSocket();
 #else
             client.Stopping = true;
+            try { client.OutgoingReady.Set(); } catch (ObjectDisposedException) { }
 #endif
         }
         client = null;
@@ -166,15 +167,15 @@ public partial class NativeShardBackend
         pingSupported = false;
         pendingPingId = 0;
         nextPingAt = 0;
-        nextBallContactProbe = 0;
-        remoteContactSupported = false;
+        clientExtensionEnabled = false;
         roundTripMilliseconds = -1;
     }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
     private void ReadWebBatch(byte[] batch, int bytes)
     {
-        for (int offset = 0; offset < bytes;)
+        var active = client;
+        for (int offset = 0; offset < bytes && client == active;)
         {
             if (bytes - offset < HeaderSize) throw new IOException("Partial AtlasNet frame");
             uint size = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(batch.AsSpan(offset + 17));
@@ -189,9 +190,12 @@ public partial class NativeShardBackend
 
     private void PollClient(float deltaTime)
     {
+        // Signal handlers may stop or replace the session, including on a server disconnect.
+        var active = client;
 #if UNITY_WEBGL && !UNITY_EDITOR
         client.PollWebSocket(true);
         if (client.batchBytes > 0) ReadWebBatch(client.batch, client.batchBytes);
+        if (client != active) return;
 #endif
         if (client.Error != null) throw new IOException(client.Error);
         bool snap = false;
@@ -200,32 +204,37 @@ public partial class NativeShardBackend
 #endif
         int budget = snap ? 4096 : 128;
         for (int i = 0; i < budget && client.Incoming.TryDequeue(out var packet); i++)
+        {
             ReceiveClientSignal(packet, snap);
+            if (client != active) return;
+        }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         if (client.Incoming.IsEmpty)
             for (int i = 0; i < 128 && client.Catchup.TryDequeue(out var sample); i++)
+            {
                 ReceiveClientSignal(sample, snapPose: true);
+                if (client != active) return;
+            }
 #endif
 
         double now = Time.realtimeSinceStartupAsDouble;
         if (simulator)
             while (simulator.TryReceive(now, out var delayed))
+            {
                 ReceiveClientSignal(delayed, simulated: true);
+                if (client != active) return;
+            }
         bool joining = LocalSession.Value == 0;
         int timeout = joining ? connectTimeout : idleTimeout;
         if (timeout > 0 && now - lastIncomingAt >= timeout)
             throw new TimeoutException(joining ? "AtlasNet session timed out before approval." : "AtlasNet stopped receiving server packets.");
         UpdateDebugRegions(now);
         SamplePing(now);
-        if (remoteContactSupported && now >= nextBallContactProbe)
-        {
-            nextBallContactProbe = now + .08;
-            ProbeSampleContact();
-        }
+        if (clientExtensionEnabled) OnClientPoll(now);
 
         float interval = 1f / manager.TickRate;
-        accumulated = Mathf.Min(accumulated + deltaTime, interval * 4);
+        accumulated = Mathf.Min(accumulated + deltaTime * manager.ClientTickRateScale, interval * 4);
         while (LocalSession.Value != 0 && accumulated >= interval)
         {
             accumulated -= interval;
@@ -271,7 +280,7 @@ public partial class NativeShardBackend
 
     private ulong nextCommand;
 
-    protected bool CanSendSampleCommand => client.Outgoing.Count < 64;
+    protected bool CanSendClientCommand => client.Outgoing.Count < 64;
 
     protected void SendClientCommand(byte behaviour, uint method, Action<NetWriter> write,
         NetworkDelivery delivery = NetworkDelivery.ReliableOrdered)
@@ -291,6 +300,7 @@ public partial class NativeShardBackend
             throw new IOException("AtlasNet client command queue is full.");
         }
         client.Outgoing.Enqueue(packet);
+        try { client.OutgoingReady.Set(); } catch (ObjectDisposedException) { }
     }
 
     public static byte[] EncodeGameplayCommand(byte behaviour, uint method, byte[] contents,
@@ -450,7 +460,7 @@ public partial class NativeShardBackend
             LocalSession = session;
             scaleInterestSupported = (capabilities & SessionSupportsScaleInterest) != 0;
             pingSupported = (capabilities & SessionSupportsPing) != 0;
-            remoteContactSupported = (capabilities & SessionSupportsRemoteContact) != 0;
+            clientExtensionEnabled = (capabilities & SessionSupportsExtension) != 0;
             QueueClientCommand(AdapterBehaviour, ReadyMethod, Array.Empty<byte>());
             SessionJoined?.Invoke(LocalSession);
             return;
@@ -465,6 +475,48 @@ public partial class NativeShardBackend
             rpcStreams.Remove(removed);
             stateSamples.Remove(removed);
             manager.RemoveReplica(removed);
+            return;
+        }
+        if (signal == DisconnectSignal && LocalSession.Value != 0)
+        {
+            string reason = reader.ReadString();
+            manager.ReportDisconnectReason(reason);
+            Stop();
+            return;
+        }
+        if (signal == ParentSignal && LocalSession.Value != 0)
+        {
+            var childEntity = reader.ReadEntityId();
+            if (removedEntities.Contains(childEntity) || hiddenReplicas.Contains(childEntity)) return;
+            ulong parentWorker = reader.ReadULong();
+            uint parentEpoch = reader.ReadUInt();
+            var parentEntity = reader.ReadEntityId();
+            bool worldStays = reader.ReadBool();
+            if (manager.TryGet(childEntity, out var childObj) &&
+                (parentEpoch > childObj.AuthorityEpoch ||
+                 (parentEpoch == childObj.AuthorityEpoch && parentWorker == childObj.SimulationWorker)))
+                manager.SetBackendReplicaParent(childEntity, parentEntity, worldStays);
+            return;
+        }
+        if (signal == NamedMessageSignal && LocalSession.Value != 0)
+        {
+            ulong messageId = reader.ReadULong();
+            byte[] payload = reader.ReadBytes();
+            if (!reader.HasRemaining && payload.Length <= MaxNamedMessagePayloadSize)
+                manager.DispatchNamedMessage(NetworkManager.ServerSessionId, messageId, payload);
+            return;
+        }
+        if (signal == OwnershipSignal && LocalSession.Value != 0)
+        {
+            var ownedEntity = reader.ReadEntityId();
+            if (removedEntities.Contains(ownedEntity) || hiddenReplicas.Contains(ownedEntity)) return;
+            ulong ownerWorker = reader.ReadULong();
+            uint ownerEpoch = reader.ReadUInt();
+            var newOwner = reader.ReadSessionId();
+            if (manager.TryGet(ownedEntity, out var targetObj) &&
+                (ownerEpoch > targetObj.AuthorityEpoch ||
+                 (ownerEpoch == targetObj.AuthorityEpoch && ownerWorker == targetObj.SimulationWorker)))
+                manager.SetBackendReplicaOwner(ownedEntity, newOwner);
             return;
         }
         if (LocalSession.Value == 0 || (signal < SnapshotSignal || signal > RpcSignal) && signal != SequencedRpcSignal) return;
@@ -488,6 +540,8 @@ public partial class NativeShardBackend
                 throw new IOException("Invalid replica snapshot.");
             using var snapshot = reader.ReadSlice();
             uint sampleTick = snapshotTick ?? instance;
+            if (snapshotTick.HasValue && reader.Remaining >= sizeof(uint)) reader.ReadUInt();
+            EntityId snapshotParent = reader.Remaining >= sizeof(ulong) ? reader.ReadEntityId() : default;
 
             if (!exists)
             {
@@ -501,6 +555,7 @@ public partial class NativeShardBackend
                     rotation = prefab.transform.rotation;
                 }
                 replica = manager.CreateReplica(prefab, entity, owner, position, rotation, worker, epoch, snapshot);
+                if (snapshotParent.Value != 0) manager.SetBackendReplicaParent(entity, snapshotParent, true);
                 AcceptStateSample(entity, SnapshotSignal, 0, sampleTick);
                 foreach (var component in replica.Behaviours) AcceptSnapshotComponent(entity, component, sampleTick);
                 return;
@@ -508,6 +563,8 @@ public partial class NativeShardBackend
 
             if (epoch != replica.AuthorityEpoch) stateSamples.Remove(entity);
             if (!AcceptStateSample(entity, SnapshotSignal, 0, sampleTick)) return;
+            manager.SetBackendReplicaOwner(entity, owner);
+            if (snapshotParent != replica.ParentEntityId) manager.SetBackendReplicaParent(entity, snapshotParent, true);
             manager.ApplyBackendReplicaSnapshot(entity, snapshot, component => AcceptSnapshotComponent(entity, component, sampleTick));
             manager.SetBackendReplicaAuthority(entity, worker, epoch);
             return;
@@ -526,7 +583,14 @@ public partial class NativeShardBackend
         switch (signal)
         {
             case VariableSignal:
-                manager.DispatchBackendVariable(entity, behaviour, reader.ReadUShort(), reader.ReadBytes());
+                ushort variableId = reader.ReadUShort();
+                byte[] variablePayload = reader.ReadBytes();
+                // Owner-written collection edits already ran locally. Replaying an
+                // echoed Add/RemoveAt would apply the same operation twice.
+                if (replica.IsOwner && behaviour < replica.Behaviours.Length &&
+                    replica.Behaviours[behaviour].GetVariable(variableId) is INetworkDeltaVariable delta &&
+                    delta.WritePermission == NetworkVariableWritePermission.Owner) break;
+                manager.DispatchBackendVariable(entity, behaviour, variableId, variablePayload);
                 break;
             case TransformSignal:
                 if (!NativeReplicationSamples.TryReadTransformTick(reader.UnreadSpan, out var transformTick))

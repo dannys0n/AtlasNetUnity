@@ -1,10 +1,12 @@
 // Low-level binding. Call from a single networking thread.
 using System;
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
 namespace AtlasNet.Native
 {
+    [EditorBrowsable(EditorBrowsableState.Never)]
     public static class AtlasNetNativeClient
     {
         private const string Library = "AtlasNetUnityClient";

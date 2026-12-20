@@ -85,7 +85,7 @@ internal sealed class NativeSoccerSpectator
         {
             if (cameraMode == CameraMode.FollowPlayer)
             {
-                if (!focus || !focus.IsSpawned || !Includes(focus.SimulationWorker) ||
+                if (!focus || !focus.IsSpawned || !Includes(focus.SimulationShardId) ||
                     Time.unscaledTimeAsDouble >= nextFocus)
                     PickFocus();
                 target = focus;
@@ -117,11 +117,11 @@ internal sealed class NativeSoccerSpectator
         if (!manager.IsConnectedClient) return;
         candidates.Clear();
         foreach (var replica in manager.SpawnedObjects)
-            if (replica != previous && Includes(replica.SimulationWorker) && replica.TryGetComponent<SoccerPlayer>(out _))
+            if (replica != previous && Includes(replica.SimulationShardId) && replica.TryGetComponent<SoccerPlayer>(out _))
                 candidates.Add(replica);
         if (candidates.Count > 0)
             focus = candidates[UnityEngine.Random.Range(0, candidates.Count)];
-        else if (previous && previous.IsSpawned && Includes(previous.SimulationWorker))
+        else if (previous && previous.IsSpawned && Includes(previous.SimulationShardId))
             focus = previous;
     }
 
@@ -191,7 +191,7 @@ internal sealed class NativeSoccerSpectator
 
     public void DrawControls()
     {
-        if (cameraMode == CameraMode.FollowPlayer && focus) GUILayout.Label($"Following {focus.EntityId} · shard {focus.SimulationWorker}");
+        if (cameraMode == CameraMode.FollowPlayer && focus) GUILayout.Label($"Following {focus.EntityId} · shard {focus.SimulationShardId}");
         GUILayout.Space(8);
         cameraMode = (CameraMode)GUILayout.Toolbar((int)cameraMode, CameraModes, GUILayout.Height(26));
         GUILayout.Space(8);

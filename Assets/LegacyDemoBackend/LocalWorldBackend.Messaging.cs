@@ -113,6 +113,41 @@ namespace AtlasNet
                 { pendingDisconnects.Remove(pair.Key); transport.Disconnect(pair.Key); }
         }
 
+        public void ChangeOwnership(NetworkObject obj, SessionId newOwner)
+        {
+            if (!IsRunning || !IsServer || isWorker)
+                throw new InvalidOperationException("Only the gameplay server can change ownership in local mode.");
+            if (obj == null || obj.Manager != runtime || !directory.TryGetValue(obj.EntityId, out var record))
+                throw new InvalidOperationException("Object is not spawned by this manager.");
+            if (newOwner.Value != 0 && !(IsHost && newOwner == LocalSession) && !clientSessions.Contains(newOwner))
+                throw new ArgumentException("The new owner is not an admitted client.", nameof(newOwner));
+            if (record.Owner == newOwner) return;
+            record.Owner = newOwner;
+            runtime.SetBackendReplicaOwner(obj.EntityId, newOwner);
+            using var writer = new NetWriter();
+            writer.Write((byte)Packet.OwnerChange);
+            writer.Write(obj.EntityId);
+            writer.Write(newOwner);
+            byte[] packet = writer.ToArray();
+            SendToObservers(obj.EntityId, packet);
+            SendToWorkers(obj.EntityId, packet);
+        }
+
+        public bool TrySetParent(NetworkObject obj, EntityId parentId, bool worldPositionStays)
+        {
+            if (!IsRunning || !IsServer || isWorker || obj == null || !CanSimulate(obj)) return false;
+            runtime.SetBackendReplicaParent(obj.EntityId, parentId, worldPositionStays);
+            using var writer = new NetWriter();
+            writer.Write((byte)Packet.ParentChange);
+            writer.Write(obj.EntityId);
+            writer.Write(parentId);
+            writer.Write(worldPositionStays);
+            byte[] packet = writer.ToArray();
+            SendToObservers(obj.EntityId, packet);
+            SendToWorkers(obj.EntityId, packet);
+            return true;
+        }
+
         public void DisconnectClient(SessionId session, string reason = null)
         {
             if (!IsRunning || !IsServer || isWorker) throw new InvalidOperationException("Only the gameplay server can disconnect a client.");

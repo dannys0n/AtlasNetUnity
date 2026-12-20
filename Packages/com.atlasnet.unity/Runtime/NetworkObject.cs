@@ -29,8 +29,25 @@ namespace AtlasNet
             }
         }
         public EntityId EntityId { get; private set; }
+        public EntityId ParentEntityId { get; private set; }
         public SessionId OwnerSession { get; private set; }
-        /// <summary>Local development worker currently simulating this entity. Zero is the first server.</summary>
+        // Native ingress binds a connection to one actor for its entire lifetime.
+        // Gameplay ownership of additional entities remains transferable.
+        internal SessionId AdmissionSession { get; private set; }
+        internal bool AdmissionRevoked { get; private set; }
+        internal void BindAdmission(SessionId session, bool revoked = false)
+        {
+            if (session.Value == 0 || session != OwnerSession || AdmissionSession.Value != 0)
+                throw new InvalidOperationException("Admission requires a unique session matching the player.");
+            AdmissionSession = session;
+            AdmissionRevoked = revoked;
+        }
+
+        internal void RevokeAdmission() => AdmissionRevoked = true;
+
+        /// <summary>Worker currently responsible for authoritative simulation. Can change during handoff.</summary>
+        public ulong SimulationShardId => SimulationWorker;
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public ulong SimulationWorker { get; private set; }
         /// <summary>Increases on every committed simulation-authority transfer.</summary>
         public uint AuthorityEpoch { get; private set; }
@@ -50,6 +67,67 @@ namespace AtlasNet
 
         public void NetworkShow(SessionId session) => RequireAuthority().ShowTo(this, session);
         public void NetworkHide(SessionId session) => RequireAuthority().HideFrom(this, session);
+        /// <summary>Transfer client input ownership (OwnerSession) without moving simulation authority.</summary>
+        public void ChangeOwnership(SessionId newOwner) => RequireAuthority().ChangeOwnership(this, newOwner);
+        /// <summary>Clear client input ownership, returning control to the server.</summary>
+        public void RemoveOwnership() => ChangeOwnership(default);
+
+        /// <summary>Parent this spawned NetworkObject under another spawned NetworkObject (or null to unparent).</summary>
+        public bool TrySetParent(NetworkObject parent, bool worldPositionStays = true)
+        {
+            if (!HasAuthority) return false;
+            if (parent == null) return Manager.TrySetParent(this, default, worldPositionStays);
+            if (!parent.IsSpawned || parent.Manager != Manager || parent == this) return false;
+            for (var cursor = parent; cursor != null; )
+            {
+                if (cursor == this) return false;
+                if (cursor.ParentEntityId.Value == 0 || !Manager.TryGet(cursor.ParentEntityId, out cursor)) break;
+            }
+            return Manager.TrySetParent(this, parent.EntityId, worldPositionStays);
+        }
+
+        /// <summary>Parent this spawned NetworkObject under a Transform that has a spawned NetworkObject.</summary>
+        public bool TrySetParent(Transform parent, bool worldPositionStays = true)
+        {
+            if (parent == null) return TryRemoveParent(worldPositionStays);
+            return parent.TryGetComponent<NetworkObject>(out var netParent) && TrySetParent(netParent, worldPositionStays);
+        }
+
+        /// <summary>Detach this spawned NetworkObject from its current networked parent.</summary>
+        public bool TryRemoveParent(bool worldPositionStays = true) => TrySetParent((NetworkObject)null, worldPositionStays);
+
+        internal void ApplyParent(EntityId parentId, bool worldPositionStays, bool notify)
+        {
+            bool changed = ParentEntityId != parentId;
+            ParentEntityId = parentId;
+            bool attached = false;
+            NetworkObject parentObj = null;
+            if (parentId.Value == 0)
+            {
+                if (transform.parent != null)
+                {
+                    transform.SetParent(null, worldPositionStays);
+                    attached = true;
+                }
+                if (Manager != null) Manager.ClearPendingParent(EntityId);
+            }
+            else if (Manager != null && Manager.TryGet(parentId, out parentObj))
+            {
+                if (transform.parent != parentObj.transform)
+                {
+                    transform.SetParent(parentObj.transform, worldPositionStays);
+                    attached = true;
+                }
+                Manager.ClearPendingParent(EntityId);
+            }
+            else if (Manager != null)
+            {
+                if (transform.parent != null) transform.SetParent(null, true);
+                Manager.RegisterPendingParent(EntityId, parentId, worldPositionStays);
+            }
+            if (notify && (changed || attached) && completedSpawn && behaviours != null)
+                foreach (var behaviour in behaviours) behaviour.OnNetworkObjectParentChanged(parentObj);
+        }
 
         private NetworkManager RequireAuthority()
         {
@@ -121,6 +199,23 @@ namespace AtlasNet
                 NotifySimulationAuthorityChanged();
         }
 
+        internal void SetOwnerSession(SessionId newOwner)
+        {
+            if (OwnerSession == newOwner) return;
+            SessionId previous = OwnerSession;
+            bool wasOwner = IsOwner;
+            if (wasOwner)
+                foreach (var behaviour in behaviours) Manager.ReleasePredictionClock(behaviour);
+            OwnerSession = newOwner;
+            bool isOwnerNow = IsOwner;
+            if (!completedSpawn) return;
+            if (!wasOwner && isOwnerNow)
+                foreach (var behaviour in behaviours) behaviour.OnGainedOwnership();
+            else if (wasOwner && !isOwnerNow)
+                foreach (var behaviour in behaviours) behaviour.OnLostOwnership();
+            foreach (var behaviour in behaviours) behaviour.OnOwnershipChanged(previous, newOwner);
+        }
+
         internal void NotifySimulationAuthorityChanged()
         {
             if (completedSpawn)
@@ -131,7 +226,7 @@ namespace AtlasNet
         {
             writer.Write(SimulationPosition);
             writer.Write(SimulationRotation);
-            WriteSnapshot(writer, OwnerSession);
+            WriteSnapshot(writer, OwnerSession, filterPrivate: false);
             foreach (var behaviour in behaviours)
             {
                 using (var state = new NetWriter())
@@ -140,6 +235,7 @@ namespace AtlasNet
                     writer.WriteBytes(state.ToArray());
                 }
             }
+            writer.Write(ParentEntityId);
         }
 
         internal void ReadHandoff(NetReader reader)
@@ -162,6 +258,8 @@ namespace AtlasNet
                         throw new InvalidOperationException($"Extra handoff state for {behaviour.GetType().Name}");
                 }
             }
+            if (reader.HasRemaining)
+                ApplyParent(reader.ReadEntityId(), worldPositionStays: true, notify: false);
         }
 
         internal void WriteOwnerState(NetWriter writer)
@@ -186,6 +284,16 @@ namespace AtlasNet
                 foreach (var behaviour in behaviours) behaviour.OnNetworkPreDespawn();
                 foreach (var behaviour in behaviours) behaviour.OnNetworkDespawn();
             }
+            if (Manager != null) Manager.ClearPendingParent(EntityId);
+            if (ParentEntityId.Value != 0 || transform.parent != null)
+                transform.SetParent(null, false);
+            ParentEntityId = default;
+            EntityId = default;
+            AdmissionSession = default;
+            AdmissionRevoked = false;
+            OwnerSession = default;
+            SimulationWorker = 0;
+            AuthorityEpoch = 0;
             Manager = null;
         }
 
@@ -195,7 +303,7 @@ namespace AtlasNet
             Manager.Despawn(this);
         }
 
-        internal void WriteSnapshot(NetWriter writer, SessionId reader)
+        internal void WriteSnapshot(NetWriter writer, SessionId reader, bool filterPrivate = true)
         {
             writer.Write((byte)behaviours.Length);
             foreach (var behaviour in behaviours)
@@ -203,7 +311,7 @@ namespace AtlasNet
                 writer.Write(behaviour.GetType().FullName);
                 using (var data = new NetWriter())
                 {
-                    behaviour.WriteSnapshot(data, reader, true);
+                    behaviour.WriteSnapshot(data, reader, filterPrivate);
                     writer.WriteBytes(data.ToArray());
                 }
             }

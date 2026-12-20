@@ -14,12 +14,13 @@ namespace AtlasNet
         public IReadOnlyList<SessionId> ConnectedClientsIds => connectedClientsView ??= connectedClients.AsReadOnly();
 
         /// <summary>Backend adapters update the admitted roster on Unity's main thread. This does not raise local connection callbacks for remote peers.</summary>
-        public void UpdateConnectedClients(IReadOnlyList<SessionId> sessions)
+        internal void UpdateConnectedClients(IReadOnlyList<SessionId> sessions)
         {
             if (sessions == null) throw new ArgumentNullException(nameof(sessions));
             var copy = new List<SessionId>(sessions);
             connectedClients.Clear(); connectedClients.AddRange(copy);
         }
+        void INetworkBackendHost.UpdateConnectedClients(IReadOnlyList<SessionId> sessions) => UpdateConnectedClients(sessions);
         public bool IsConnectedClient => IsRunning && IsClient && LocalSession.Value != 0;
         public CustomMessagingManager CustomMessagingManager => customMessagingManager ??= new CustomMessagingManager(this);
 
@@ -31,16 +32,18 @@ namespace AtlasNet
         { DisconnectReason = LastTransportError = string.Empty; }
 
         /// <summary>Backend adapters report a reason before raising disconnection callbacks.</summary>
-        public void ReportDisconnectReason(string reason) => DisconnectReason = reason ?? string.Empty;
+        internal void ReportDisconnectReason(string reason) => DisconnectReason = reason ?? string.Empty;
+        void INetworkBackendHost.ReportDisconnectReason(string reason) => ReportDisconnectReason(reason);
 
         /// <summary>Fatal adapter failure. Notify gameplay, then stop this session.</summary>
-        public void ReportTransportFailure(string reason)
+        internal void ReportTransportFailure(string reason)
         {
             LastTransportError = reason ?? "Transport failed.";
             DisconnectReason = LastTransportError;
             try { OnTransportFailure?.Invoke(); }
             finally { if (IsRunning) Stop(); }
         }
+        void INetworkBackendHost.ReportTransportFailure(string reason) => ReportTransportFailure(reason);
 
         public event Action OnServerStarted;
         public event Action<bool> OnServerStopped;
@@ -67,6 +70,8 @@ namespace AtlasNet
         void HandleStopped(bool server, bool client)
         {
             clockReceived = false;
+            clockSource = null;
+            clientTickRateScale = 1f;
             connectedClients.Clear();
             customMessagingManager?.ClearHandlers();
             customMessagingManager = null;
@@ -80,12 +85,13 @@ namespace AtlasNet
             => Backend.SendNamedMessage(recipient, id, payload, delivery);
 
         /// <summary>Backend adapters call this on Unity's main thread after checking session admission.</summary>
-        public void DispatchNamedMessage(SessionId sender, ulong messageId, byte[] payload)
+        internal void DispatchNamedMessage(SessionId sender, ulong messageId, byte[] payload)
         {
             if (payload == null || payload.Length > AtlasNet.CustomMessagingManager.MaxPayloadSize)
                 throw new ArgumentException("Invalid named-message payload.", nameof(payload));
             CustomMessagingManager.Dispatch(sender, messageId, payload);
         }
+        void INetworkBackendHost.DispatchNamedMessage(SessionId sender, ulong messageId, byte[] payload) => DispatchNamedMessage(sender, messageId, payload);
 
         public void DisconnectClient(SessionId session, string reason = null) => Backend.DisconnectClient(session, reason);
     }

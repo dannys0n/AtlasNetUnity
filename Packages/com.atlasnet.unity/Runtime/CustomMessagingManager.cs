@@ -114,6 +114,10 @@ namespace AtlasNet
             if (payload.Length > MaxPayloadSize) { error = NetworkSendError.PayloadTooLarge; return false; }
             if (!manager.IsRunning || (!manager.IsServer && !manager.IsConnectedClient))
             { error = NetworkSendError.NotConnected; return false; }
+            if (!manager.SupportsNamedMessages)
+                throw new NotSupportedException("The active backend does not support named messages.");
+            int limit = Math.Min(MaxPayloadSize, manager.MaxNamedMessagePayloadSize);
+            if (payload.Length > limit) { error = NetworkSendError.PayloadTooLarge; return false; }
             if (manager.IsServer && recipient != NetworkManager.ServerSessionId && recipient != manager.LocalSession)
             {
                 bool admitted = false;
@@ -124,12 +128,15 @@ namespace AtlasNet
             catch (NetworkSendException failure) { error = failure.Error; return false; }
         }
 
-        static byte[] ValidatePayload(byte[] payload, NetworkDelivery delivery)
+        byte[] ValidatePayload(byte[] payload, NetworkDelivery delivery)
         {
             if (payload == null) throw new ArgumentNullException(nameof(payload));
-            if (payload.Length > MaxPayloadSize) throw new ArgumentException("Named messages support at most " + MaxPayloadSize + " payload bytes.", nameof(payload));
             if (delivery < NetworkDelivery.ReliableOrdered || delivery > NetworkDelivery.UnreliableSequenced)
                 throw new ArgumentOutOfRangeException(nameof(delivery));
+            if (manager.IsRunning && !manager.SupportsNamedMessages)
+                throw new NotSupportedException("The active backend does not support named messages.");
+            int limit = manager.IsRunning ? Math.Min(MaxPayloadSize, manager.MaxNamedMessagePayloadSize) : MaxPayloadSize;
+            if (payload.Length > limit) throw new ArgumentException("Named messages support at most " + limit + " payload bytes.", nameof(payload));
             return payload;
         }
 

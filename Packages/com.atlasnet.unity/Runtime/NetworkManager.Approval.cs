@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using UnityEngine;
 
 namespace AtlasNet
@@ -53,6 +54,7 @@ namespace AtlasNet
         }
 
         /// <summary>Compatibility callback. Clear it before assigning ConnectionApprovalCallback.</summary>
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public Func<SessionId, byte[], bool> ConnectionApproval
         {
             get => legacyApproval;
@@ -87,11 +89,14 @@ namespace AtlasNet
         }
 
         /// <summary>For synchronous backend providers. Check Approved before admitting or spawning.</summary>
-        public ConnectionApprovalResponse EvaluateConnectionApproval(SessionId id, byte[] payload,
+        internal ConnectionApprovalResponse EvaluateConnectionApproval(SessionId id, byte[] payload,
             bool isSpectator = false, bool requiresPlayerObject = true)
         {
             return EvaluateConnectionApproval(id, payload, isSpectator, requiresPlayerObject, null);
         }
+        ConnectionApprovalResponse INetworkBackendHost.EvaluateConnectionApproval(SessionId id, byte[] payload,
+            bool isSpectator, bool requiresPlayerObject, string ticketUserId)
+            => EvaluateConnectionApproval(id, payload, isSpectator, requiresPlayerObject, ticketUserId);
 
         internal ConnectionApprovalResponse EvaluateConnectionApproval(SessionId id, byte[] payload,
             bool isSpectator, bool requiresPlayerObject, string ticketUserId)

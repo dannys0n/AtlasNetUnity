@@ -21,12 +21,12 @@ namespace AtlasNet.Samples.Soccer
         {
             if(!entity || !entity.IsSpawned || !bodyRenderer){Restore();return;}
             if(!captured){original=new MaterialPropertyBlock();bodyRenderer.GetPropertyBlock(original);captured=true;}
-            ulong worker=entity.SimulationWorker;
+            ulong worker=entity.SimulationShardId;
             var state=entity.Manager.GetHandoffStateForDebug(entity);
             bool committed=initialized && worker!=previousWorker && entity.AuthorityEpoch!=previousEpoch;
             // New transitions replace the previous flash immediately, including an aborted departure.
             if(committed || (state!=previousState && state!=HandoffDebugState.None))greenUntil=0;
-            if(committed && (!entity.Manager.IsServer || worker==entity.Manager.LocalWorkerId))greenUntil=Time.unscaledTime+.5f;
+            if(committed && (!entity.Manager.IsServer || worker==entity.Manager.LocalShardId))greenUntil=Time.unscaledTime+.5f;
             initialized=true;previousWorker=worker;previousEpoch=entity.AuthorityEpoch;previousState=state;
             if(state==HandoffDebugState.Exiting)
             {greenUntil=0;Show(new Color(1f,.12f,.08f));}

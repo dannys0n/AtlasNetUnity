@@ -5,10 +5,11 @@ using UnityEngine;
 
 namespace AtlasNet
 {
-    internal sealed class EditorLoopbackBackend : IWorldBackend
+    internal sealed class EditorLoopbackBackend : IWorldBackend, IShardDiagnostics, IWorldBackendTelemetry
     {
         readonly NetworkManager runtime;
         readonly Queue<Action> pending = new();
+        readonly InMemoryWorldStateStore worldState = new();
         NetworkManager.ConnectionApprovalResponse approval;
         double deadline;
         bool starting;
@@ -18,9 +19,12 @@ namespace AtlasNet
         internal EditorLoopbackBackend(NetworkManager runtime) => this.runtime = runtime;
 
         public bool IsRunning { get; private set; }
+        public IWorldStateStore WorldState => worldState;
         public bool IsServer => IsRunning;
         public bool IsClient => IsRunning;
         public bool IsHost => IsRunning;
+        public bool SupportsNamedMessages => true;
+        public int MaxNamedMessagePayloadSize => CustomMessagingManager.MaxPayloadSize;
         public SessionId LocalSession => IsRunning && approval == null ? new SessionId(1) : default;
         public uint Tick { get; private set; }
         public int TrackedEntityCount => runtime.SpawnedCount;
@@ -30,6 +34,8 @@ namespace AtlasNet
         public long BytesSentLastTick => 0;
         public long AllocatedBytesLastTick => 0;
         public double LastTickMilliseconds => 0;
+        public float TickInterpolation => runtime != null ? Mathf.Clamp01(elapsed * runtime.TickRate) : 1f;
+        public bool TryGetPeerMetrics(SessionId session, out long sent, out float ping) { sent = 0; ping = -1; return false; }
         public bool IsWorker => false;
         public ulong LocalWorkerId => 0;
         public int WorkerCount => 0;
@@ -97,8 +103,8 @@ namespace AtlasNet
                 if (!IsRunning) return;
                 var prefab = runtime.PlayerPrefab;
                 if (response.CreatePlayerObject && prefab)
-                    Spawn(prefab, response.Position ?? PlayerSpawnPosition?.Invoke(LocalSession) ?? prefab.transform.position,
-                        response.Rotation ?? prefab.transform.rotation, LocalSession);
+                    SpawnReplica(prefab, response.Position ?? PlayerSpawnPosition?.Invoke(LocalSession) ?? prefab.transform.position,
+                        response.Rotation ?? prefab.transform.rotation, LocalSession, true);
                 if (IsRunning) SessionJoined?.Invoke(LocalSession);
             }
             catch
@@ -115,6 +121,7 @@ namespace AtlasNet
             IsRunning = false;
             approval = null;
             pending.Clear();
+            worldState.Clear();
             var ids = new List<EntityId>();
             foreach (var obj in runtime.SpawnedObjects) ids.Add(obj.EntityId);
             foreach (var id in ids) runtime.RemoveReplica(id);
@@ -150,12 +157,17 @@ namespace AtlasNet
         }
 
         public NetworkObject Spawn(NetworkObject prefab, Vector3 position, Quaternion rotation, SessionId owner = default)
+            => SpawnReplica(prefab, position, rotation, owner, false);
+
+        private NetworkObject SpawnReplica(NetworkObject prefab, Vector3 position, Quaternion rotation,
+            SessionId owner, bool connectionActor)
         {
             if (!IsRunning || approval != null || (owner.Value != 0 && owner != LocalSession))
                 throw new InvalidOperationException("Spawn requires the active loopback host and a local owner.");
             if (!prefab || !runtime.TryGetRegisteredPrefab(prefab.PrefabId, out var registered) || registered != prefab)
                 throw new InvalidOperationException("The network prefab must be registered.");
-            return runtime.CreateReplica(prefab, new EntityId(nextEntity++), owner, position, rotation, 0, 0);
+            return runtime.CreateReplica(prefab, new EntityId(nextEntity++), owner, position, rotation, 0, 0,
+                null, false, connectionActor ? actor => actor.BindAdmission(owner) : null);
         }
 
         public void RequestSpawn(NetworkObject source, NetworkObject prefab, Vector3 position, Quaternion rotation, SessionId owner = default)
@@ -182,6 +194,21 @@ namespace AtlasNet
             => throw new NotSupportedException("Editor Loopback has no separate observer copy.");
         public void ShowTo(NetworkObject obj, SessionId session)
             => throw new NotSupportedException("Editor Loopback has no separate observer copy.");
+        public void ChangeOwnership(NetworkObject obj, SessionId newOwner)
+        {
+            if (!CanSimulate(obj)) throw new InvalidOperationException("ChangeOwnership requires a local authoritative object.");
+            if (obj.AdmissionSession.Value != 0 && newOwner != obj.OwnerSession)
+                throw new InvalidOperationException("The connected player is bound to its session. Transfer ownership of a separate gameplay object instead.");
+            if (newOwner.Value != 0 && newOwner != LocalSession)
+                throw new InvalidOperationException("The new owner is not in this editor loopback session.");
+            runtime.SetBackendReplicaOwner(obj.EntityId, newOwner);
+        }
+        public bool TrySetParent(NetworkObject obj, EntityId parentId, bool worldPositionStays)
+        {
+            if (!CanSimulate(obj)) return false;
+            runtime.SetBackendReplicaParent(obj.EntityId, parentId, worldPositionStays);
+            return true;
+        }
 
         public void ValidateNamedMessageRecipient(SessionId recipient)
         {
@@ -198,6 +225,7 @@ namespace AtlasNet
         public void DisconnectClient(SessionId session, string reason = null)
         {
             ValidateNamedMessageRecipient(session);
+            runtime.ReportDisconnectReason(reason ?? string.Empty);
             Stop();
         }
 

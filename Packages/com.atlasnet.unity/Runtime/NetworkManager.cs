@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using UnityEngine;
 
 namespace AtlasNet
@@ -9,7 +10,7 @@ namespace AtlasNet
     /// <summary>Unity component and gameplay API. Backend routing is an internal implementation detail.</summary>
     [AddComponentMenu("AtlasNet/Network Manager")]
     [DisallowMultipleComponent, RequireComponent(typeof(AtlasNetTransport))]
-    public sealed partial class NetworkManager : MonoBehaviour
+    public sealed partial class NetworkManager : MonoBehaviour, INetworkBackendHost
     {
         [SerializeField, InspectorName("Player Prefab")] internal NetworkObject playerPrefab;
         [SerializeField, InspectorName("Network Prefabs Lists")] internal NetworkPrefabsList[] networkPrefabsLists;
@@ -57,6 +58,7 @@ namespace AtlasNet
         private bool backendUsesEditorLoopback;
         [SerializeField, Min(0), Tooltip("WebSocket inactivity timeout in milliseconds. Zero disables idle disconnects; configure before starting networking.")]
         private int webSocketDisconnectTimeoutMS = 30000;
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public int WebSocketDisconnectTimeoutMS
         {
             get => webSocketDisconnectTimeoutMS;
@@ -69,6 +71,7 @@ namespace AtlasNet
         }
         [SerializeField, Min(0), Tooltip("UDP inactivity timeout in milliseconds. Zero disables idle disconnects; configure before starting networking.")]
         private int udpDisconnectTimeoutMS = 30000;
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public int UdpDisconnectTimeoutMS
         {
             get => udpDisconnectTimeoutMS;
@@ -79,9 +82,12 @@ namespace AtlasNet
                 udpDisconnectTimeoutMS = value;
             }
         }
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public ServerTransport ServerConnection=>serverTransport;
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public ClientTransport ClientConnection=>clientTransport;
         public string Address => NetworkTransport ? NetworkTransport.Address : localAddress;
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public string ListenAddress=>listenAddress;
         public int Port => NetworkTransport ? NetworkTransport.Port : port;
         // Configure before starting; serialized prefabs remain the normal workflow.
@@ -137,6 +143,12 @@ namespace AtlasNet
         public bool IsClient => Backend.IsClient;
         public bool IsHost => Backend.IsHost;
         public bool IsRunning => Backend.IsRunning;
+        public bool IsOriginShard => IsServer && !IsWorker;
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public bool IsOriginAuthority => IsOriginShard;
+        public IWorldStateStore WorldState => Backend.WorldState;
+        public bool SupportsNamedMessages => Backend.SupportsNamedMessages;
+        internal int MaxNamedMessagePayloadSize => Backend.MaxNamedMessagePayloadSize;
         public SessionId LocalSession => Backend.LocalSession;
         public uint Tick => Backend.Tick;
         public int TrackedEntityCount => Backend.TrackedEntityCount;
@@ -163,7 +175,45 @@ namespace AtlasNet
             get => Mathf.Clamp(shardInboxBudgetMs, 0.5f, 16f);
             set => shardInboxBudgetMs = Mathf.Clamp(value, 0.5f, 16f);
         }
+        [SerializeField, Min(0f), Tooltip("Optional border halo radius (world units) for shard-to-shard ghost replication across neighboring AtlasNet regions. Zero disables ghosts.")]
+        private float shardGhostHaloRadius;
+        [SerializeField, Tooltip("Experimental. Simulate up to three contacting props with one driver. Requires a positive ghost halo on both shards.")]
+        private bool delegatePhysicsContacts;
+        public bool DelegatePhysicsContacts
+        {
+            get => delegatePhysicsContacts;
+            set => delegatePhysicsContacts = value;
+        }
+        public float ShardGhostHaloRadius
+        {
+            get => Mathf.Max(0f, shardGhostHaloRadius);
+            set => shardGhostHaloRadius = Mathf.Max(0f, value);
+        }
         public int TickRate => tickRate;
+        private float clientTickRateScale = 1f;
+        internal float ClientTickRateScale
+        {
+            get => clientTickRateScale;
+            set => clientTickRateScale = Mathf.Clamp(value, 0.95f, 1.05f);
+        }
+        // Only the local avatar drives the shared clock. Vehicles and other owned
+        // entities can have very different input queue depths.
+        private NetworkBehaviour clockSource;
+        internal void UpdatePredictionClock(NetworkBehaviour source, int skew)
+        {
+            if (!source.IsLocalPlayer || source.HasAuthority || (clockSource && clockSource != source)) return;
+            clockSource = source;
+            int magnitude = Math.Abs(skew);
+            clientTickRateScale = 1f - Math.Sign(skew) * (magnitude <= 1 ? 0f : magnitude >= 4 ? .04f : .015f);
+        }
+
+        internal void ReleasePredictionClock(NetworkBehaviour source)
+        {
+            if (clockSource != source) return;
+            clockSource = null;
+            clientTickRateScale = 1f;
+        }
+
         internal float TickInterpolation => Backend is IWorldBackendTelemetry telemetry ? Mathf.Clamp01(telemetry.TickInterpolation) : 1f;
         public NetworkObject PlayerPrefab => playerPrefab;
         public int SpawnedCount => Replicas.Count;
@@ -173,7 +223,9 @@ namespace AtlasNet
             get => Backend.PlayerSpawnPosition;
             set => Backend.PlayerSpawnPosition = value;
         }
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public event Action<SessionId> SessionJoined;
+        [EditorBrowsable(EditorBrowsableState.Never)]
         public event Action<SessionId> SessionLeft;
 
         private void Awake()
@@ -220,6 +272,54 @@ namespace AtlasNet
         public bool TryDespawn(EntityId id) => Backend.TryDespawn(id);
         public void HideFrom(NetworkObject obj, SessionId session) => Backend.HideFrom(obj, session);
         public void ShowTo(NetworkObject obj, SessionId session) => Backend.ShowTo(obj, session);
+        internal void ChangeOwnership(NetworkObject obj, SessionId newOwner) => Backend.ChangeOwnership(obj, newOwner);
+        internal void SetBackendReplicaOwner(EntityId id, SessionId newOwner)
+        {
+            if (Replicas.TryGetValue(id, out var obj)) obj.SetOwnerSession(newOwner);
+        }
+        void INetworkBackendHost.SetBackendReplicaOwner(EntityId id, SessionId newOwner) => SetBackendReplicaOwner(id, newOwner);
+        internal bool TrySetParent(NetworkObject obj, EntityId parentId, bool worldPositionStays) =>
+            Backend.TrySetParent(obj, parentId, worldPositionStays);
+        internal void SetBackendReplicaParent(EntityId id, EntityId parentId, bool worldPositionStays = true)
+        {
+            if (Replicas.TryGetValue(id, out var obj)) obj.ApplyParent(parentId, worldPositionStays, notify: true);
+        }
+        void INetworkBackendHost.SetBackendReplicaParent(EntityId id, EntityId parentId, bool worldPositionStays) => SetBackendReplicaParent(id, parentId, worldPositionStays);
+        private readonly Dictionary<EntityId, (EntityId Parent, bool WorldPositionStays)> pendingParents =
+            new Dictionary<EntityId, (EntityId, bool)>();
+        internal void RegisterPendingParent(EntityId child, EntityId parent, bool worldPositionStays) =>
+            pendingParents[child] = (parent, worldPositionStays);
+        internal void ClearPendingParent(EntityId child) => pendingParents.Remove(child);
+        internal void DetachReplicaChildren(NetworkObject parent)
+        {
+            // Interest eviction and migration of one entity must not destroy its children.
+            for (int i = parent.transform.childCount - 1; i >= 0; --i)
+            {
+                var child = parent.transform.GetChild(i).GetComponent<NetworkObject>();
+                if (!child || child.Manager != this || child.ParentEntityId != parent.EntityId) continue;
+                child.transform.SetParent(null, true);
+                RegisterPendingParent(child.EntityId, parent.EntityId, true);
+            }
+        }
+
+        internal void ResolvePendingChildren(NetworkObject spawnedParent)
+        {
+            if (pendingParents.Count == 0) return;
+            List<EntityId> ready = null;
+            foreach (var pair in pendingParents)
+            {
+                if (pair.Value.Parent == spawnedParent.EntityId)
+                    (ready ?? (ready = new List<EntityId>())).Add(pair.Key);
+            }
+            if (ready == null) return;
+            foreach (var childId in ready)
+            {
+                var info = pendingParents[childId];
+                pendingParents.Remove(childId);
+                if (Replicas.TryGetValue(childId, out var child))
+                    child.ApplyParent(info.Parent, info.WorldPositionStays, notify: true);
+            }
+        }
         internal bool CanSimulate(NetworkObject obj) => Backend.CanSimulate(obj);
         internal void SendVariable(NetworkBehaviour behaviour, ushort id, INetworkVariable value) => Backend.SendVariable(behaviour, id, value);
         internal void SendRpc(NetworkBehaviour behaviour, RpcDestination destination, SessionId target, uint method, Action<NetWriter> write) => Backend.SendRpc(behaviour, destination, target, method, write);
@@ -230,13 +330,17 @@ namespace AtlasNet
 
         private readonly Dictionary<string, NetworkObject> prefabRegistry = new(StringComparer.Ordinal);
         private readonly List<NetworkObject> backendTickObjects = new();
+        private NetworkPrefabHandler prefabHandler;
+        /// <summary>Register custom Instantiate/Destroy handlers (e.g. object pools) for registered network prefabs.</summary>
+        public NetworkPrefabHandler PrefabHandler => prefabHandler ?? (prefabHandler = new NetworkPrefabHandler());
 
         /// <summary>Resolve a prefab previously registered by ValidatePrefabRegistry.</summary>
         public bool TryGetRegisteredPrefab(string prefabId, out NetworkObject prefab)
             => prefabRegistry.TryGetValue(prefabId, out prefab);
 
         /// <summary>Run behaviour ticks once for this backend tick, after updating the backend clock.</summary>
-        public void TickBackendReplicas() => TickBackendReplicas(backendTickObjects);
+        internal void TickBackendReplicas() => TickBackendReplicas(backendTickObjects);
+        void INetworkBackendHost.TickBackendReplicas() => TickBackendReplicas();
 
         internal void TickBackendReplicas(List<NetworkObject> tickObjects)
         {
@@ -249,7 +353,7 @@ namespace AtlasNet
         }
 
         /// <summary>Capture initial state filtered for the receiving session.</summary>
-        public byte[] CaptureReplicaSnapshot(EntityId id, SessionId recipient)
+        internal byte[] CaptureReplicaSnapshot(EntityId id, SessionId recipient)
         {
             if (!Replicas.TryGetValue(id, out var obj))
                 throw new InvalidOperationException($"No replica {id} to capture.");
@@ -257,10 +361,12 @@ namespace AtlasNet
             obj.WriteSnapshot(writer, recipient);
             return writer.ToArray();
         }
+        byte[] INetworkBackendHost.CaptureReplicaSnapshot(EntityId id, SessionId recipient) => CaptureReplicaSnapshot(id, recipient);
 
         /// <summary>Refresh an existing replica from an authoritative backend snapshot.</summary>
-        public void ApplyBackendReplicaSnapshot(EntityId id, NetReader snapshot)
+        internal void ApplyBackendReplicaSnapshot(EntityId id, NetReader snapshot)
             => ApplyBackendReplicaSnapshot(id, snapshot, null);
+        void INetworkBackendHost.ApplyBackendReplicaSnapshot(EntityId id, NetReader snapshot) => ApplyBackendReplicaSnapshot(id, snapshot);
 
         internal void ApplyBackendReplicaSnapshot(EntityId id, NetReader snapshot, Func<NetworkBehaviour, byte> select)
         {
@@ -268,18 +374,21 @@ namespace AtlasNet
         }
 
         /// <summary>Apply a committed authority change after updating backend routing.</summary>
-        public void SetBackendReplicaAuthority(EntityId id, ulong worker, uint epoch)
+        internal void SetBackendReplicaAuthority(EntityId id, ulong worker, uint epoch)
         {
             if (Replicas.TryGetValue(id, out var obj)) obj.SetSimulationAuthority(worker, epoch);
         }
+        void INetworkBackendHost.SetBackendReplicaAuthority(EntityId id, ulong worker, uint epoch) => SetBackendReplicaAuthority(id, worker, epoch);
 
         /// <summary>Apply a variable update after validating its sender and read permission.</summary>
-        public void DispatchBackendVariable(EntityId id, byte behaviour, ushort variable, byte[] payload)
+        internal void DispatchBackendVariable(EntityId id, byte behaviour, ushort variable, byte[] payload)
             => GetReplicaBehaviour<NetworkBehaviour>(id, behaviour)?.ReadVariable(variable, payload);
+        void INetworkBackendHost.DispatchBackendVariable(EntityId id, byte behaviour, ushort variable, byte[] payload) => DispatchBackendVariable(id, behaviour, variable, payload);
 
         /// <summary>Apply a pose relayed by the authoritative backend.</summary>
-        public void DispatchBackendTransform(EntityId id, byte behaviour, byte flags, Vector3 position, Quaternion rotation, Vector3 scale = default)
+        internal void DispatchBackendTransform(EntityId id, byte behaviour, byte flags, Vector3 position, Quaternion rotation, Vector3 scale = default)
             => DispatchBackendTransform(id, behaviour, flags, position, rotation, scale, false);
+        void INetworkBackendHost.DispatchBackendTransform(EntityId id, byte behaviour, byte flags, Vector3 position, Quaternion rotation, Vector3 scale) => DispatchBackendTransform(id, behaviour, flags, position, rotation, scale);
 
         internal void DispatchBackendTransform(EntityId id, byte behaviour, byte flags, Vector3 position,
             Quaternion rotation, Vector3 scale, bool snapPose)
@@ -289,8 +398,9 @@ namespace AtlasNet
         }
 
         /// <summary>Apply animation data relayed by the authoritative backend.</summary>
-        public void DispatchBackendAnimator(EntityId id, byte behaviour, byte[] payload)
+        internal void DispatchBackendAnimator(EntityId id, byte behaviour, byte[] payload)
             => GetReplicaBehaviour<NetworkAnimator>(id, behaviour)?.AcceptServerState(payload);
+        void INetworkBackendHost.DispatchBackendAnimator(EntityId id, byte behaviour, byte[] payload) => DispatchBackendAnimator(id, behaviour, payload);
 
         private T GetReplicaBehaviour<T>(EntityId id, byte index) where T : NetworkBehaviour
         {
@@ -301,7 +411,7 @@ namespace AtlasNet
         }
 
         /// <summary>Validate and index the configured lists for backend adapter lookup.</summary>
-        public void ValidatePrefabRegistry()
+        internal void ValidatePrefabRegistry()
         {
             prefabRegistry.Clear();
             if (networkPrefabsLists != null)
@@ -334,12 +444,20 @@ namespace AtlasNet
 
         // Native adapters deliver lifecycle notifications on Unity's main thread.
         // Keep GameObject ownership here so replacing routing does not replace the Unity component.
-        private NetworkObject InstantiateReplica(NetworkObject prefab, Vector3 position, Quaternion rotation)
-            => Instantiate(prefab, position, rotation);
+        private NetworkObject InstantiateReplica(NetworkObject prefab, SessionId owner, Vector3 position, Quaternion rotation)
+        {
+            if (prefabHandler != null && prefabHandler.TryInstantiate(prefab, owner, position, rotation, out var pooled))
+                return pooled;
+            return Instantiate(prefab, position, rotation);
+        }
 
-        public NetworkObject CreateReplica(NetworkObject prefab, EntityId id, SessionId owner,
+        internal NetworkObject CreateReplica(NetworkObject prefab, EntityId id, SessionId owner,
             Vector3 position, Quaternion rotation, ulong worker, uint epoch, NetReader snapshot = null, bool migration = false)
             => CreateReplica(prefab, id, owner, position, rotation, worker, epoch, snapshot, migration, null);
+        void INetworkBackendHost.ValidatePrefabRegistry() => ValidatePrefabRegistry();
+        NetworkObject INetworkBackendHost.CreateReplica(NetworkObject prefab, EntityId id, SessionId owner,
+            Vector3 position, Quaternion rotation, ulong worker, uint epoch, NetReader snapshot, bool migration)
+            => CreateReplica(prefab, id, owner, position, rotation, worker, epoch, snapshot, migration);
 
         // The dummy directory can retain newer variable deltas than its last full
         // worker snapshot. Apply those before gameplay's spawn callback, like NGO.
@@ -348,7 +466,7 @@ namespace AtlasNet
             Action<NetworkObject> initializeState)
         {
             if (Replicas.ContainsKey(id)) throw new InvalidOperationException($"Duplicate local replica {id}");
-            var obj = InstantiateReplica(prefab, position, rotation);
+            var obj = InstantiateReplica(prefab, owner, position, rotation);
             try
             {
                 obj.Initialize(this, id, owner, deferSpawnCallbacks: true);
@@ -357,6 +475,7 @@ namespace AtlasNet
                 Replicas.Add(id, obj);
                 initializeState?.Invoke(obj);
                 obj.CompleteSpawn();
+                ResolvePendingChildren(obj);
                 return obj;
             }
             catch
@@ -370,33 +489,45 @@ namespace AtlasNet
         internal void DestroyReplicaObject(NetworkObject obj)
         {
             if (obj == null) return;
-            if (obj.IsSpawned) obj.Shutdown();
+            if (obj.IsSpawned)
+            {
+                DetachReplicaChildren(obj);
+                obj.Shutdown();
+            }
+            if (prefabHandler != null && prefabHandler.TryDestroy(obj)) return;
             obj.gameObject.SetActive(false);
             Destroy(obj.gameObject);
         }
 
         // Adapter API matching native extract/restore callbacks. Capturing does
         // not delete the source; the backend commits or rolls back residency.
-        public byte[] CaptureMigrationState(EntityId id)
+        internal byte[] CaptureMigrationState(EntityId id)
         {
             if(!Replicas.TryGetValue(id,out var obj))throw new InvalidOperationException($"No replica {id} to capture.");
             using var writer=new NetWriter();obj.WriteHandoff(writer);return writer.ToArray();
         }
-        public NetworkObject RestoreMigratedReplica(NetworkObject prefab,EntityId id,SessionId owner,ulong worker,uint epoch,byte[] payload)
+        byte[] INetworkBackendHost.CaptureMigrationState(EntityId id) => CaptureMigrationState(id);
+        internal NetworkObject RestoreMigratedReplica(NetworkObject prefab,EntityId id,SessionId owner,ulong worker,uint epoch,byte[] payload)
         {
             using var reader=new NetReader(payload);
             return CreateReplica(prefab,id,owner,Vector3.zero,Quaternion.identity,worker,epoch,reader,migration:true);
         }
-        public void DispatchBackendRpc(EntityId id,byte behaviour,uint method,byte[] payload,SessionId sender,RpcDestination destination,SessionId target=default)
+        NetworkObject INetworkBackendHost.RestoreMigratedReplica(NetworkObject prefab, EntityId id, SessionId owner, ulong worker, uint epoch, byte[] payload)
+            => RestoreMigratedReplica(prefab, id, owner, worker, epoch, payload);
+        internal void DispatchBackendRpc(EntityId id,byte behaviour,uint method,byte[] payload,SessionId sender,RpcDestination destination,SessionId target=default)
         {
             GetReplicaBehaviour<NetworkBehaviour>(id, behaviour)?.ReceiveRpc(method, payload, sender, destination, target);
         }
+        void INetworkBackendHost.DispatchBackendRpc(EntityId id, byte behaviour, uint method, byte[] payload, SessionId sender, RpcDestination destination, SessionId target)
+            => DispatchBackendRpc(id, behaviour, method, payload, sender, destination, target);
 
-        public void RemoveReplica(EntityId id)
+        internal void RemoveReplica(EntityId id)
         {
+            pendingParents.Remove(id);
             if (!Replicas.TryGetValue(id, out var obj)) return;
             Replicas.Remove(id);
             DestroyReplicaObject(obj);
         }
+        void INetworkBackendHost.RemoveReplica(EntityId id) => RemoveReplica(id);
     }
 }
