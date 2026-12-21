@@ -27,19 +27,18 @@
   --ifm-footer-background-color: #0c1219;
 }
 
-.markdown > h1 {letter-spacing: -0.035em; font-size: 2.6rem;}
-.markdown h2 {letter-spacing: -0.02em; margin-top: 2rem;}
-.markdown img {border-radius: 10px; border: 1px solid var(--ifm-color-emphasis-200);}
+.markdown h1 {font-size: clamp(1.9rem, 4vw, 2.3rem); letter-spacing: -0.025em;}
+.markdown h2 {font-size: 1.55rem; margin-top: 2.2rem; padding-bottom: .35rem; border-bottom: 1px solid var(--ifm-color-emphasis-200);}
+.markdown h3 {font-size: 1.2rem;}
+.markdown p, .markdown li {max-width: 76ch;}
+.markdown img {border: 1px solid var(--ifm-color-emphasis-200);}
+.markdown table {font-size: .95rem; line-height: 1.5;}
+.markdown th {text-align: left; background: var(--ifm-color-emphasis-100);}
+.markdown td, .markdown th {vertical-align: top; padding: .6rem .8rem;}
+.markdown td code {overflow-wrap: anywhere;}
 .theme-code-block {border: 1px solid var(--ifm-color-emphasis-200); box-shadow: none;}
-.menu__link {border-radius: 6px;}
-.atlas-eyebrow {color: var(--ifm-color-primary); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.14em;}
-.atlas-lead {font-size: 1.2rem; color: var(--ifm-color-emphasis-700); max-width: 48rem;}
-.atlas-cards {display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1.8rem 0;}
-.atlas-card {padding: 1.25rem; border: 1px solid var(--ifm-color-emphasis-200); border-radius: 10px; background: var(--ifm-background-surface-color);}
-.atlas-card h3 {margin: 0 0 0.5rem; font-size: 1.15rem;}
-.atlas-card p {margin: 0; font-size: 0.95rem;}
-.atlas-caption {font-size: 0.85rem; color: var(--ifm-color-emphasis-700); margin-top: -0.5rem;}
+.menu__link {border-radius: 4px;}
 @media (max-width: 600px) {
-  .atlas-cards {grid-template-columns: 1fr;}
-  .markdown > h1 {font-size: 2.1rem;}
+  .markdown td, .markdown th {padding: .45rem;}
+  .markdown table {font-size: .89rem;}
 }

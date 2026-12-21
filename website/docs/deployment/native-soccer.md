@@ -3,6 +3,8 @@ title: Deploy Native Soccer
 description: Build and deploy Linux Unity shards and optional Web or Windows clients with the Development Deployment window.
 ---
 
+Choose **Local** for a cluster on your machine or **Cloud** to deploy to AWS. Both targets use the same build profiles. For a single player in Play Mode, [run Starter Kit](../getting-started/first-session.md) instead.
+
 ## Prerequisites
 
 - Install AtlasNet Unity in a URP project, import **Native Soccer** from Package Manager, and import TMP Essential Resources.

@@ -9,6 +9,8 @@ See [backend compatibility](./backends.md) before choosing a startup or messagin
 
 ## NetworkManager
 
+See [Connect a client](../guides/connections.md) for Inspector settings, endpoint examples and a join button.
+
 | Member | Meaning / constraint |
 | --- | --- |
 | `StartHost()` | Start an in-process Editor Loopback host |

@@ -13,6 +13,7 @@ const config = {
   onBrokenAnchors: 'throw',
   markdown: {hooks: {onBrokenMarkdownLinks: 'throw'}},
   i18n: {defaultLocale: 'en', locales: ['en']},
+  plugins: [require.resolve('./markdown-index.js')],
   presets: [
     ['classic', {
       docs: {
@@ -32,6 +33,8 @@ const config = {
       title: 'AtlasNet Unity',
       items: [
         {type: 'doc', docId: 'getting-started/installation', label: 'Get started', position: 'left'},
+        {type: 'doc', docId: 'guides/connections', label: 'Connections', position: 'left'},
+        {type: 'doc', docId: 'deployment/native-soccer', label: 'Deployment', position: 'left'},
         {type: 'doc', docId: 'reference/api', label: 'API reference', position: 'left'},
         {href: 'https://github.com/dannys0n/AtlasNetUnity', label: 'GitHub', position: 'right'},
       ],
@@ -45,7 +48,7 @@ const config = {
         ]},
         {title: 'Project', items: [
           {label: 'Unity package source', href: 'https://github.com/dannys0n/AtlasNetUnity'},
-          {label: 'Shooter demo', href: 'https://github.com/dannys0n/AtlasNet-Unity-ShooterDemo'},
+          {label: 'Markdown index', href: 'https://dannys0n.github.io/AtlasNetUnity/llms.txt'},
         ]},
       ],
       copyright: 'AtlasNet Unity · Unity networking documentation',

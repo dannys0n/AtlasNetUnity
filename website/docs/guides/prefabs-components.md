@@ -53,6 +53,8 @@ Putting a `NetworkObject` in a scene or calling ordinary `Instantiate` does not 
 
 ## NetworkManager Inspector
 
+For automatic startup, manual login and WebSocket addresses, see [Connect a client](./connections.md).
+
 | Section / field | Purpose |
 | --- | --- |
 | **Network Settings → Network Transport** | Read-only reference to AtlasNet Transport on this GameObject. |

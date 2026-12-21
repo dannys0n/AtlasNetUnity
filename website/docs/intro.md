@@ -2,87 +2,41 @@
 slug: /
 title: AtlasNet Unity
 description: Install AtlasNet Unity, build networked gameplay, and deploy a shared world with AtlasNet shards.
-hide_table_of_contents: true
+sidebar_label: Overview
 ---
 
-<p className="atlas-eyebrow">UNITY NETWORKING</p>
+AtlasNet Unity is an experimental networking package for Unity. Players connect to one shared world. Server processes called **shards** each simulate part of that world. When a player crosses a boundary, another shard can take over the character while the player stays connected.
 
-<p className="atlas-lead">Build gameplay with familiar objects, replicated values, and RPCs. Let the framework route those objects to their current simulation worker.</p>
+## Start here
 
-AtlasNet Unity is an experimental Unity Package Manager package. Use **Editor Loopback** for single-process iteration, then connect separate clients to the AtlasNet backend to test interest and shard handoffs.
+1. [Install AtlasNet Unity](./getting-started/installation.md) through Unity Package Manager.
+2. [Run Starter Kit](./getting-started/first-session.md) to move a player in the Editor without a server.
+3. [Configure client connections](./guides/connections.md) when you are ready to join a running world.
 
-<div className="atlas-cards">
-  <div className="atlas-card">
+## Choose a test environment
 
-### Start with a working scene
+| What you want to check | Where to run it | What you need |
+| --- | --- | --- |
+| Input, spawning and gameplay callbacks | [Editor Loopback](./getting-started/first-session.md) | One Unity Editor |
+| Two devices, real networking and shard handoffs | [Local cluster](./deployment/native-soccer.md#local-cluster) | Docker Compose, Linux runtime and server build |
+| Players on different networks | [Cloud deployment](./deployment/native-soccer.md#cloud-deployment) | AWS, Terraform and the deployment tools |
 
-[Install the package](./getting-started/installation.md), then [start a local session](./getting-started/first-session.md).
+## Build gameplay
 
-  </div>
-  <div className="atlas-card">
+| Task | Guide |
+| --- | --- |
+| Set up a player | [Register prefabs](./guides/prefabs-components.md) and [spawn objects](./guides/spawning.md) |
+| Decide who controls an object | [Ownership and authority](./concepts/authority.md) |
+| Sync a health value or request an action | [Network variables](./guides/network-variables.md) and [RPCs](./guides/rpcs.md) |
+| Move and animate characters | [Movement](./guides/movement.md), [prediction](./guides/prediction.md) and [physics and animation](./guides/physics-animation.md) |
+| Understand a change of shard | [Interest, ghosts and handoffs](./guides/interest-handoffs.md) |
 
-### Understand authority
-
-[Separate ownership from simulation](./concepts/authority.md). An entity keeps its identity even when its authoring worker changes.
-
-  </div>
-  <div className="atlas-card">
-
-### Add gameplay
-
-Set up [prefabs and components](./guides/prefabs-components.md), then add [movement](./guides/movement.md), [state](./guides/network-variables.md), and [RPCs](./guides/rpcs.md).
-
-  </div>
-  <div className="atlas-card">
-
-### Explore multiple workers
-
-Learn how [interest and handoff](./guides/interest-handoffs.md) affect local replicas without exposing worker addresses to gameplay code.
-
-  </div>
-</div>
-
-## A familiar starting point
-
-```csharp
-using AtlasNet;
-using UnityEngine;
-
-public sealed class ExamplePlayer : NetworkBehaviour
-{
-    private NetworkVariable<int> score = new(0);
-
-    private void Update()
-    {
-        if (!IsOwner) return;
-
-        if (Input.GetKeyDown(KeyCode.F))
-            AddScoreRpc();
-    }
-
-    [Rpc(SendTo.Authority, InvokePermission = RpcInvokePermission.Owner)]
-    private void AddScoreRpc()
-    {
-        // Runs on this entity's current authoritative worker.
-        score.Value += 1;
-    }
-}
-```
-
-Attach this behaviour beside a `NetworkObject` on a registered, spawned prefab. `IsOwner` selects the controlling client; `SendTo.Authority` selects the current simulation worker. They are deliberately different concepts.
-
-## See the separate shooter demo
-
-[![Two shooter clients above two top-down worker views](./assets/shooter-cross-server.jpg)](https://youtu.be/4-gM8oYjoGM)
-
-<p className="atlas-caption">An actual frame from the separate shooter demonstration. The shooter map and weapons are not bundled with the package sample. Select the image to watch the recording.</p>
-
-## Current scope
+## Package and compatibility
 
 The Git package on `main` is version **0.7.0**. The repository project uses Unity **6000.7.1f1**. The package declares Unity **6000.0** as its minimum.
 
-Start with [Editor Loopback](./getting-started/first-session.md) to test gameplay in Play Mode. To test real clients and shard handoffs, use the **Local** tab for Docker Compose or **Cloud** for AWS EKS. Both use Unity Build Profiles.
+See the [API reference](./reference/api.md), [backend compatibility](./reference/backends.md) and [known limitations](./troubleshooting.md#what-this-prototype-does-not-promise). Client prediction and contact delegation are experimental.
 
-The [Native Soccer deployment](./deployment/native-soccer.md) accepts native UDP and browser WebSocket clients in the same world. The framework includes replicated transforms and animation, RPCs, network variables, spatial interest, and shard handoffs. [Client prediction](./guides/prediction.md) supports a built-in character controller and custom motors. Its API is provisional.
+## Demonstrations
 
-See [troubleshooting and limits](./troubleshooting.md#what-this-prototype-does-not-promise) and the [M2 presentation](https://dannys0n.github.io/AtlasNetUnity/m2/).
+[Native Soccer](./getting-started/samples.md) is the included multiplayer game. The separate [shooter recording](https://youtu.be/4-gM8oYjoGM) shows two clients and two worker views. The [M2](https://dannys0n.github.io/AtlasNetUnity/m2/) and [M3](https://dannys0n.github.io/AtlasNetUnity/m3/) presentations document earlier versions.
