@@ -1,73 +1,44 @@
 ---
 title: Ownership and authority
-description: Understand controlling sessions, simulation workers, channel writers, and stable entity identity.
+description: Choose the right guard for input, simulation and server tasks.
 ---
+
+A client can own a player while a server shard simulates its movement. Check the role required by each operation.
 
 ## Three questions, three checks
 
-| Question | Check | Typical use |
+| Check | True when | Use for |
 | --- | --- | --- |
-| Is this process running a server role? | `IsServer` | Server-only infrastructure or diagnostics |
-| Does this client's session control this entity? | `IsOwner` | Input, local camera, HUD, owner-written aim |
-| May this local copy simulate this entity now? | `HasAuthority` | Movement simulation, damage, AI, physics, canonical gameplay state |
+| `IsOwner` | The local session owns this object | Input, camera, HUD |
+| `HasAuthority` | This replica currently simulates the entity | Damage, AI, server physics |
+| `IsServer` | This process runs a server role | Server services and diagnostics |
 
-A worker can be a server but hold a **ghost** of an entity authored elsewhere. That copy has `IsServer == true` and `HasAuthority == false`. Using only `IsServer` to run entity gameplay would accidentally simulate the ghost too.
-
-```csharp
-public override void OnNetworkTick()
-{
-    if (!HasAuthority) return;
-
-    // Simulate this entity here, not on every server that sees it.
-}
-```
-
-Check authority when the work runs. Do not cache it once in `Start` or `OnNetworkSpawn`: it can change during the entity's lifetime.
+A server can hold a read-only **ghost** of another shard's entity. On that copy `IsServer` is true and `HasAuthority` is false. Guard damage with `HasAuthority` to avoid applying it twice.
 
 ## Ownership does not grant every write
 
-`OwnerSession` identifies the controlling session. It does not make every field or component client-authoritative.
-
-For example, one player may have:
-
-- Owner-written yaw/pitch for immediate mouse look.
-- Server-written position from keyboard input intent.
-- Server-written health and ammo.
-- Owner-local camera and HUD that are not network objects.
-
-Configure writers independently through `NetworkTransform` and `NetworkVariable`. A client-authoritative movement example grants movement channels, not blanket permission to spawn items, apply damage, or overwrite another entity.
+Set the writer for each [transform channel](../components/network-transform.md) and [network variable](../guides/network-variables.md). For example, a client can write its aim rotation while the shard writes position and health.
 
 ## Identity survives handoff
 
-| Identifier | Meaning | Lifetime |
+| Identifier | Identifies | Changes when |
 | --- | --- | --- |
-| `PrefabId` | Which registered prefab to instantiate | Asset identity; generated in the editor |
-| `EntityId` | Which runtime network entity this is | Stable while that entity exists, including across handoffs |
-| `OwnerSession` | Controlling client session | Separate from worker assignment and transport connection |
-| `SimulationShardId` | Current simulation assignment | May change during handoff |
-| `AuthorityEpoch` | Version of that assignment | Advances on committed handoff |
-
-An `EntityId` is not a persistent account/database ID. Despawning and later spawning a similar object creates a new entity. Unknown IDs can appear as interest changes; a worker is not expected to have seen every entity before.
-
-Use `AtlasNet.EntityId` explicitly if Unity's own `EntityId` type creates an ambiguous reference.
+| `PrefabId` | Registered prefab asset | A different prefab asset is used |
+| `EntityId` | Live network object | The object despawns and a new one spawns |
+| `OwnerSession` | Controlling session | Ownership changes |
+| `SimulationShardId` | Simulating shard | Simulation transfers |
+| `AuthorityEpoch` | Assignment version | A handoff commits |
 
 ## Handoff is not ownership transfer
 
-The controlling client can remain the same while simulation moves to another worker. Entity-directed calls continue to target the entity's **current** authority. Gameplay should not store worker addresses or open worker connections.
+Crossing a boundary can change the simulation shard while the same player keeps control. Send requests to `SendTo.Authority` rather than caching the shard address.
 
-```csharp
-public override void OnSimulationAuthorityChanged()
-{
-    // Re-evaluate local simulation, timers, or services.
-    // HasAuthority is the current permission, not a cached assumption.
-    UnityEngine.Debug.Log($"Entity {NetworkObject.EntityId}: authority here = {HasAuthority}");
-}
-```
-
-Treat this callback as an opportunity to re-evaluate authority. Do not use the number of callbacks as a count of committed handoffs; the callback can also run during handoff transitions.
+| Callback | Response |
+| --- | --- |
+| `OnSimulationAuthorityChanged()` | Recheck `HasAuthority` before continuing simulation. The callback can run during a transition. |
+| `OnGainedOwnership()` / `OnLostOwnership()` | Enable or disable local controls. |
+| `OnOwnershipChanged(previousOwner, currentOwner)` | Refresh owner-specific references. |
 
 ## A ghost is a local replica
 
-A worker ghost gives local server logic a view of an interested entity authored elsewhere. It can render and consume received state, but should not author that entity's state. Cross-entity effects must route to the target's authority rather than directly mutating a ghost.
-
-A local replica set can contain a subset of the world. See [interest and handoff](../guides/interest-handoffs.md) for how to inspect residency.
+The local object can disappear when it leaves interest. See [interest and handoffs](../guides/interest-handoffs.md) for lifetime and state transfer.

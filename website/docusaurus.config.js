@@ -33,7 +33,7 @@ const config = {
       title: 'AtlasNet Unity',
       items: [
         {type: 'doc', docId: 'getting-started/installation', label: 'Get started', position: 'left'},
-        {type: 'doc', docId: 'guides/connections', label: 'Connections', position: 'left'},
+        {type: 'doc', docId: 'components/network-manager', label: 'Components', position: 'left'},
         {type: 'doc', docId: 'deployment/native-soccer', label: 'Deployment', position: 'left'},
         {type: 'doc', docId: 'reference/api', label: 'API reference', position: 'left'},
         {href: 'https://github.com/dannys0n/AtlasNetUnity', label: 'GitHub', position: 'right'},

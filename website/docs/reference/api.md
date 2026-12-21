@@ -3,9 +3,7 @@ title: API quick reference
 description: A compact source-linked reference for AtlasNet Unity's current public gameplay API.
 ---
 
-This is a hand-written guide to the current small API, not generated coverage of every public member. Full source lives under [Packages/com.atlasnet.unity/Runtime](https://github.com/dannys0n/AtlasNetUnity/tree/main/Packages/com.atlasnet.unity/Runtime). Names are intentionally familiar to NGO users, but AtlasNet is not a drop-in NGO binary/API replacement.
-
-See [backend compatibility](./backends.md) before choosing a startup or messaging API.
+Use this page to look up gameplay members. See [backend support](./backends.md) for runtime restrictions and [the C# source](https://github.com/dannys0n/AtlasNetUnity/tree/main/Packages/com.atlasnet.unity/Runtime) for full signatures.
 
 ## NetworkManager
 

@@ -3,46 +3,60 @@ title: Deploy Native Soccer
 description: Build and deploy Linux Unity shards and optional Web or Windows clients with the Development Deployment window.
 ---
 
-Choose **Local** for a cluster on your machine or **Cloud** to deploy to AWS. Both targets use the same build profiles. For a single player in Play Mode, [run Starter Kit](../getting-started/first-session.md) instead.
+Open **Tools → AtlasNet → Development Deployment**. Choose **Local** to run Docker Compose or **Cloud** to deploy to AWS. For single-player testing, [run Starter Kit](../getting-started/first-session.md) instead.
 
 ## Prerequisites
 
-- Install AtlasNet Unity in a URP project, import **Native Soccer** from Package Manager, and import TMP Essential Resources.
-- Install Linux Dedicated Server build support. Add Web or Windows build support for the clients you want to build.
-- Install Docker with Linux containers. For local testing use Docker Compose 2.17 or newer with BuildKit.
-- Obtain a compatible AtlasNet Linux x64 runtime for the Unity shard module. The package supplies Docker recipes, and Terraform templates.
+- Import **Native Soccer** in a URP project and install TMP Essential Resources.
+- Install Linux Dedicated Server support and the client modules you need.
+- Start Docker with Linux containers. Local requires Compose 2.17+, BuildKit and an AVX2-capable host.
+- Supply a matching Linux x64 AtlasNet runtime. The Unity package includes deployment recipes, not the backend binaries.
 
 ## Build profiles for either target
 
-Local and Cloud share the same Unity profiles and output paths. Use **Open Build Profiles** to manage scenes and platform settings. In Unity 6.7, **Create** makes a missing profile with Unity defaults. Earlier versions can create it in Unity's Build Profiles window. Assign a Linux x64 Dedicated Server profile and any required Web or Windows x64 client profiles. Use **Edit** to open a selected profile.
+1. Validate Docker on **Local** or AWS on **Cloud**.
+2. Select a Linux x64 Dedicated Server profile and a Web or Windows x64 client profile.
+3. Click **Edit** to verify that NativeSoccer is the first enabled scene for each build. Use the same prefab registry across builds.
 
-The tool remembers your selections and detects a unique match or an active compatible profile. When several match, choose the intended variant explicitly. Check the global scene list or each profile's override before building. For this sample use NativeSoccer as the startup scene. Other games can use their own scenes without importing the sample.
+Use **Create** for a missing profile in Unity 6.7. On earlier versions use **Open Build Profiles**. Keep the window open during platform switches.
 
-Keep the deployment window open during platform switches. The build resumes after compilation. Rebuild older outputs once for the new Linux executable `linux/AtlasNetServer.x86_64` and Windows executable `AtlasNetClient.exe`. Web output stays in `web/`.
+| Build action | Output |
+| --- | --- |
+| Build server | `linux/AtlasNetServer.x86_64` |
+| Build Web client | `web/index.html` |
+| Build Windows client | `AtlasNetClient.exe` in the Windows output folder |
 
 ### Client startup
 
-**Connect Editor** uses one active NetworkManager in the open scene. It overrides Editor Loopback for that run and connects to local UDP port 5919. Ordinary Play Mode keeps the configured settings.
-
-For automatic browser entry, set **Auto Connect on Startup** to **Browser Only** and enable **Use Browser Host Address**. HTTP uses the page host on port 5921. HTTPS uses the same host and port with the `/atlasnet` proxy route. Append `?join=manual` for the Soccer role menu. For a custom login flow leave startup on **Manual** and call `StartClient()` when ready.
+Native Soccer uses **Browser Only** and **Use Browser Host Address**. Add `?join=manual` to open the role menu. See [client connections](../guides/connections.md) for custom games.
 
 ## Local cluster
 
-Open **Tools → AtlasNet → Development Deployment → Local**. This runs one Linux x64 AtlasNet node on your machine with multiple Unity shard processes. Use an AVX2-capable host and a local Docker context. AWS and Terraform are unnecessary.
+1. Click **Validate Docker**. Under **Linux AtlasNet binaries**, select the folder containing `AtlasNetNode`, `AtlasNetShardWorker`, `AtlasNetSteamNetSock.so`, `AtlasNetUnityShard.so` and `libAtlasNetModule.so`.
+2. Click **Build server**. For browsers, also click **Build Web client** and enable **Serve Web client**.
+3. Select the shard count and partition heuristic. Click **Start / Restart**. This disconnects players and resets the temporary world.
 
-1. Click **Validate Docker**. Choose the folder containing AtlasNetNode, AtlasNetShardWorker, AtlasNetSteamNetSock.so, AtlasNetUnityShard.so and libAtlasNetModule.so from the same backend build. The folder may be outside the project.
-2. Click **Build server**. For browser testing, also click **Build Web client** and enable **Serve Web client**.
-3. Choose the desired shard count and 2D partition heuristic. Click **Start / Restart**. Each restart disconnects clients and resets the temporary world. The controller can allocate fewer regions when the pitch is empty.
-4. Open the NativeSoccer scene and click **Connect Editor** to enter Play Mode as a player. To spectate, enter Play Mode normally and choose **Remote Manager**. Additional local clients can connect to UDP port 5919. **Open browser** launches [the local Web client](http://127.0.0.1:8094/) using WebSocket port 5921. By default only this machine can connect.
-5. **Status** checks an existing stack after a domain reload. **Live logs** follows the containers in the output panel. **Stop** removes this project's containers, network and temporary volumes. Closing Unity alone leaves Docker running.
+| Control | Result |
+| --- | --- |
+| Connect Editor | Enter Play Mode with the active NetworkManager on local UDP 5919. |
+| Open browser | Load the Web client on HTTP 8094. |
+| Copy UDP address | Copy the native client host and port. |
+| Copy Web link | Copy the browser URL. |
+| Status | Check the existing cluster after an Editor reload. |
+| Live logs | Follow container output. |
+| Stop | Remove project containers, network, temporary volumes and managed LAN rules. |
+
+To spectate, enter Play Mode normally and select **Remote Manager**. An empty pitch may have fewer active regions than the configured shard count.
 
 ### Test on a trusted LAN (Windows)
 
-Enable **Expose to LAN**, choose the Wi-Fi or Ethernet address, then click **Start / Restart**. Review the address and subnet before approving the Windows administrator prompt. The tool opens inbound Windows Firewall rules for that address and adapter on all profiles, limited to the displayed subnet. Native clients use UDP 5919 and WebSocket clients use TCP 5921. **Serve Web client** also opens HTTP 8094 and displays a QR code. Use **Copy UDP address** for native clients.
+1. Enable **Expose to LAN** and select Wi-Fi or Ethernet.
+2. Check the IP address and subnet. Click **Start / Restart** and approve the Windows prompt.
+3. Scan the QR code from the same network with **Serve Web client** enabled.
 
-Closing Unity leaves the stack and rules active. Click **Stop** or restart with LAN disabled and approve the cleanup prompt. If the network changes, refresh the adapter list and restart.
+Windows Firewall allows the selected subnet on that adapter and address across all profiles. The rules cover UDP 5919, TCP 5921 and, when serving Web, TCP 8094.
 
-The generated Compose files are in `Library/AtlasNetLocal`. Stop the stack before deleting Library or moving the project. Only one stack can bind these ports at a time.
+**Closing Unity leaves Docker and LAN rules active.** Click **Stop** before deleting `Library/AtlasNetLocal` or moving the project. To continue locally, disable LAN and restart.
 
 ### Optional runtime image
 

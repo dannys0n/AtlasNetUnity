@@ -3,6 +3,8 @@ title: Movement and mouse look
 description: Compare a local controller, owner-written movement, and server simulation from input intent.
 ---
 
+See [NetworkTransform settings](../components/network-transform.md) for writer defaults, thresholds and interpolation delay.
+
 ## What changes from single-player?
 
 The supplied `SimpleLocalMovement` is a comparison baseline, not a network component. It reads legacy input, maintains vertical speed, and calls `CharacterController.Move` each rendered frame.

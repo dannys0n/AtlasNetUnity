@@ -1,30 +1,57 @@
 ---
-title: Interest, ghosts, and handoff
-description: Understand which replicas are visible and what happens when an entity changes simulation shard.
+title: Interest, ghosts and handoffs
+description: Configure visibility, transfer private state and verify a shard crossing.
 ---
+
+**Interest** determines which replicas a client receives. **Authority** determines which shard simulates an entity. Losing sight of an object and transferring its simulation are independent operations.
 
 ## Interest controls which replicas you receive
 
-A client can have a Unity replica only for a subset of the world. AtlasNet routes visibility using the deployed backend's spatial and observer rules. A missing result from `NetworkManager.TryGet` means the entity is absent from this instance's replica set. It can still exist elsewhere.
+Add `NetworkInterestSource` to the registered native player prefab root before starting the shards.
 
-A **ghost** is a replica of an entity simulated on another worker. Use `HasAuthority` to decide whether to run simulation and `IsOwner` to decide who reads player input. See [ownership and authority](../concepts/authority.md).
+| Field | Default | Effect |
+| --- | --- | --- |
+| Radius | 8 world units | Entry distance for spatial interest |
+| Exit Padding | 1 world unit | Extra distance before dropping a visible replica |
+
+With these defaults, a replica enters at 8 units and can stay visible out to 9. This reduces repeated spawning at the edge. Other backend visibility rules still apply.
+
+**Shard Ghost Halo Radius** on [NetworkManager](../components/network-manager.md#shard-settings) controls neighboring server replicas separately. A server ghost has `IsServer` but lacks `HasAuthority`.
 
 ## What happens at a handoff?
 
-A handoff changes the shard responsible for simulation. The entity keeps its `EntityId` and changing shards alone leaves its controlling session in place. Code keyed by a shard ID will need to handle reassignment. Use entity and session IDs for gameplay references.
-
-On the destination, initialize from the incoming state. Check `HasAuthority` before each simulation step and use `OnSimulationAuthorityChanged()` for local behavior that needs to respond when authority changes. Keep cameras, UI, and other client presentation independent of the server assignment.
+1. AtlasNet assigns simulation to a different shard.
+2. The entity retains its `EntityId` and controlling session. The assignment changes its `SimulationShardId` and `AuthorityEpoch`.
+3. In `OnSimulationAuthorityChanged()`, check `HasAuthority` before running simulation.
 
 ## Replicated and private state
 
-Use [network variables](./network-variables.md) and built-in network components for state that observers need, including late joiners. For additional private simulation state, pair `WriteHandoffState(NetWriter)` with `ReadHandoffState(NetReader)`. For example, serialize elapsed time for a server-side lifetime timer and read it back in the same order and type. Avoid resetting restored fields in a lifecycle callback. Keep scene objects, coroutines, and worker-local services outside the payload.
+| Data | Mechanism |
+| --- | --- |
+| Health visible to new observers | [NetworkVariable](./network-variables.md) |
+| A one-time impact | [Observer RPC](./rpcs.md) |
+| Remaining lifetime known only to the simulation | Handoff state |
 
-Use [RPCs](./rpcs.md) for transient effects. A past wave or impact should come from its original event, while a durable value such as the score should remain in replicated state.
+Store private state in matching write and read overrides on a `NetworkBehaviour`.
+
+```csharp
+private float remainingSeconds = 10f;
+
+protected override void WriteHandoffState(NetWriter writer)
+{
+    writer.Write(remainingSeconds);
+}
+
+protected override void ReadHandoffState(NetReader reader)
+{
+    remainingSeconds = reader.ReadFloat();
+}
+```
+
+Read each field in the same order and type. Avoid resetting restored values in spawn callbacks. Keep worker-local services, coroutines and scene references out of the payload.
 
 ## Debug views
 
-Use the **Remote Manager** in [Native Soccer](../deployment/native-soccer.md) to inspect reported shard regions. Compare that view with the entity's `SimulationShardId`, `AuthorityEpoch`, and local `HasAuthority` when diagnosing a handoff. Debug geometry shows the backend's reported partition and visibility depends on which replicas a viewer receives.
+Use [Native Soccer](../deployment/native-soccer.md) with at least two active shards. Open **Remote Manager**, move a second client across a boundary and compare its entity and shard IDs. Expect the entity ID and team to stay constant. Join another client in range to check the initial state.
 
-Test with at least two running shards and a separately joined client. Move across a visible boundary and check that the entity survives, the authoring shard changes, and state such as team color stays consistent. Then join a new client and check its initial state.
-
-The package's [backend contract](https://github.com/dannys0n/AtlasNetUnity/blob/main/Packages/com.atlasnet.unity/Documentation~/AuthorityBackendContract.md) describes adapter interfaces and design expectations. See [backend compatibility](../reference/backends.md) for the current gameplay surface.
+A failed `TryGet` only means the entity has no local replica. See [despawn and interest eviction](./spawning.md#interest-eviction-is-not-deletion).
