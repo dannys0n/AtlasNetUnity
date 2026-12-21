@@ -14,7 +14,10 @@ See [backend compatibility](./backends.md) before choosing a startup or messagin
 | `StartHost()` | Start an in-process Editor Loopback host |
 | `StartServer()` | Start the server role. The native adapter expects shard IPC launch arguments. |
 | `StartWorker()` | Backend-specific server entry point. AtlasNet launches shards separately. |
-| `StartClient()` | Join the world as a client |
+| `StartClient()` | Join the world as a client. For a login or role menu, keep startup on Manual and call this after setting connection data. |
+| `AutoConnectOnStartup` | `ClientStartup.Manual` (default), `BrowserOnly`, or `AllClients`. Editor Loopback and dedicated worker startup take precedence. |
+| `UseBrowserHostAddress` | Resolve the WebSocket endpoint from the hosting page on Web builds. Leave disabled for a separate gateway. |
+| `NetworkManager.TryBrowserEndpoint(url, out host, out port, out manual)` | Resolve the HTTP or HTTPS deployment endpoint and detect the `join=manual` query parameter. |
 | `ConnectionApprovalCallback` | Set `response.Approved` and optionally `Reason`, `Position` and `Rotation`. Use one handler. The legacy Boolean `ConnectionApproval` is an alternative. |
 | `OnConnectionRejected` | Server receives the rejected session ID and policy reason. |
 | `DisconnectReason` | Read in `OnClientDisconnectCallback`. A failed native handshake can have session ID zero. |

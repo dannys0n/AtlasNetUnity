@@ -7,7 +7,7 @@ description: Install AtlasNet Unity through Unity Package Manager and import its
 
 Use the repository's Unity **6000.7.1f1** version for the closest match to these examples. The package declares Unity `6000.0` as its minimum, but broader version compatibility needs separate testing.
 
-No AtlasNet service, Docker container, WSL setup, or other networking framework is required for the local demo. The package does not depend on NGO, FishNet, or Multiplayer Play Mode.
+Starter Kit and Client Prediction use Editor Loopback and require no external services. For a real cluster, follow [Local or Cloud deployment](../deployment/native-soccer.md). The package does not depend on NGO, FishNet, or Multiplayer Play Mode.
 
 ## Add the Git package
 
@@ -16,6 +16,8 @@ Open Unity's Package Manager, choose **Install package from git URL** (wording v
 ```text
 https://github.com/dannys0n/AtlasNetUnity.git?path=/Packages/com.atlasnet.unity#main
 ```
+
+![Choose Install package from git URL in Unity Package Manager](../../screenshots/Intro_UPMInstall.png)
 
 Unity imports the runtime, editor inspectors, and RPC code generator as a package. Your gameplay scripts and prefabs stay in your project's `Assets` folder; you should not copy package runtime files there.
 

@@ -59,6 +59,16 @@ Open **Tools → AtlasNet → Development Deployment → Cloud**. Install AWS CL
 
 Use the same Soccer scene and prefab registry across clients and shards. Disable Editor Loopback when connecting from the Editor. Player builds ignore this setting.
 
+### Check the AWS deployment
+
+In **Amazon EKS → Clusters**, select the cluster created by the deployment. Check its status and node count, then use **Refresh status** in Unity to check the game workloads. The screenshot shows an example with four nodes. The number of active shards can differ from the node count.
+
+![AtlasNet Soccer cluster and worker count in Amazon EKS](<../../screenshots/AtlasNet EKS - redacted.png>)
+
+For browser access, check that the distribution is enabled in **CloudFront → Distributions**. Use the published HTTPS link from Unity for players.
+
+![Enabled browser distribution in CloudFront](<../../screenshots/AtlasNet CloudFront - redacted.png>)
+
 ## Join and verify
 
 - **Web.** Open the published HTTPS join link, or scan the QR code in the deployment window. Use the Web endpoint supplied by the deployment.
