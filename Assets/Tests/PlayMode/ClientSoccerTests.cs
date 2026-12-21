@@ -20,9 +20,9 @@ namespace AtlasNetDemo.Tests
         [UnityTest]
         public IEnumerator OwnersDriveAcrossHandoffsAndKickTheServerBallWithInterpolatedReplicas()
         {
-            var player=AssetDatabase.LoadAssetAtPath<NetworkObject>("Assets/M2/Prefabs/M2_SoccerClientAuthorityPlayer.prefab");
-            var ballPrefab=AssetDatabase.LoadAssetAtPath<NetworkObject>("Assets/M2/Prefabs/M2_SoccerUnbufferedBall.prefab");
-            var registry=AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>("Assets/M2/Prefabs/M2NetworkPrefabs.asset");
+            var player=AssetDatabase.LoadAssetAtPath<NetworkObject>("Assets/Tests/Fixtures/Soccer/ClientAuthorityPlayer.prefab");
+            var ballPrefab=AssetDatabase.LoadAssetAtPath<NetworkObject>("Assets/Tests/Fixtures/Soccer/UnbufferedBall.prefab");
+            var registry=AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>("Assets/Tests/Fixtures/Soccer/ClientAuthorityPrefabs.asset");
             foreach(var prefab in new[]{player,ballPrefab})Assert.IsTrue(new SerializedObject(prefab.GetComponent<NetworkTransform>()).FindProperty("interpolate").boolValue);
             Assert.AreEqual(TransformWriter.Owner,player.GetComponent<NetworkTransform>().PositionWriter);
             Assert.AreEqual(AnimatorWriter.Owner,player.GetComponent<NetworkAnimator>().Writer);

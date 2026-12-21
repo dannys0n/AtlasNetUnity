@@ -19,9 +19,8 @@ GameObject:
   - component: {fileID: 4141116895323753795}
   - component: {fileID: 4439185980524552399}
   - component: {fileID: 6742082969358426201}
-  - component: {fileID: 3922371402987472664}
   m_Layer: 0
-  m_Name: M2_SoccerBall
+  m_Name: UnbufferedBall
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -130,9 +129,9 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: a1000000000000000000000000000001, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkObject
-  prefabId: atlasnet.soccer.ball
+  prefabId: GlobalObjectId_V1-1-79346b491d7d6bd49b40137d7b53e553-183332087030116623-0
 --- !u!114 &5379857040254071236
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -143,7 +142,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: a1000000000000000000000000000003, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkTransform
   target: {fileID: 0}
   syncPosition: 1
@@ -152,7 +151,7 @@ MonoBehaviour:
   rotationWriter: 0
   interpolate: 1
   sendIntervalTicks: 1
-  interpolationBufferTicks: 3
+  interpolationBufferTicks: 1
 --- !u!54 &3095454222826707823
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -190,7 +189,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: c34e53bf65444f729b2addfc7b658c9b, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkRigidbody
   maxRemotePushSpeed: 3
   maxRemotePushForce: 30
@@ -204,7 +203,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: ea772f31f39f4624da47eb2647848ed0, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::AtlasNet.Samples.Soccer.SoccerMatch
 --- !u!114 &4439185980524552399
 MonoBehaviour:
@@ -216,7 +215,7 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 021a24411b129ce40a063f535d4d4fde, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::AtlasNet.Samples.Soccer.SoccerBall
   contactSpeed: 36
   maxSpeed: 56
@@ -232,18 +231,6 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: e657e8663e08b3b4e988c49ae650db84, type: 3}
-  m_Name: 
+  m_Name:
   m_EditorClassIdentifier: Assembly-CSharp::AtlasNet.Samples.Soccer.SoccerNetworkIndicator
   bodyRenderer: {fileID: 6784946127017489468}
---- !u!114 &3922371402987472664
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 447803742563095910}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 5e67fbeab0dfd0148af24280995db7d1, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::AtlasNet.M2.M2Actor

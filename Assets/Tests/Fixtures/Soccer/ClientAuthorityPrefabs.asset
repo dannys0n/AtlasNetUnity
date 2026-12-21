@@ -10,14 +10,8 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 9c162503b3eb4a6aa3bc74763b22a024, type: 3}
-  m_Name: M2NetworkPrefabs
+  m_Name: ClientAuthorityPrefabs
   m_EditorClassIdentifier: AtlasNet.Unity::AtlasNet.NetworkPrefabsList
   prefabs:
-  - {fileID: 1675724102576497413, guid: df17c2e5aa9085c47b7506ae3840fcf1, type: 3}
-  - {fileID: 3644946963898891550, guid: aca46a03e0761e640aaecd5393487d7d, type: 3}
-  - {fileID: 3244903758523380490, guid: 0a22eb4889054d745a73e0b62cafda5f, type: 3}
-  - {fileID: 8457633124402026282, guid: 7e04f8488b9a3c448966b752c67ce6b5, type: 3}
-  - {fileID: 183332087030116623, guid: 0e635d2ae5520904db48a7a68fc4d5ab, type: 3}
-  - {fileID: 3690700341716489596, guid: 088a841c2c5b0f54d88a45e56186d490, type: 3}
   - {fileID: 3244903758523380490, guid: d2a475c51d4e1024f99f3b14c036a787, type: 3}
   - {fileID: 183332087030116623, guid: 79346b491d7d6bd49b40137d7b53e553, type: 3}

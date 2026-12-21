@@ -27,7 +27,6 @@ namespace AtlasNet.Demos
             return FindObjectsByType<T>(FindObjectsSortMode.None);
 #endif
         }
-        static LocalWorkerDemo instance;
         readonly List<WorkerWorld> worlds = new();
         readonly Dictionary<EntityId, uint> epochs = new();
         readonly Dictionary<EntityId, ulong> previousWorkers = new();
@@ -86,17 +85,6 @@ namespace AtlasNet.Demos
         public int ExtraWorkerCount => worlds.Count;
         public int ObservedTransfers => transfers;
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatic() => instance = null;
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
-        static void Install()
-        {
-            if (instance || Application.platform == RuntimePlatform.WebGLPlayer) return;
-            if (!SceneManager.GetActiveScene().name.StartsWith("M2_", StringComparison.Ordinal)) return;
-            var root = new GameObject("Local worker demonstration");
-            DontDestroyOnLoad(root);
-            instance = root.AddComponent<LocalWorkerDemo>();
-        }
         void Awake()
         {
             panel = gameObject.AddComponent<LocalWorkerPanel>();
@@ -308,7 +296,6 @@ namespace AtlasNet.Demos
             SceneManager.sceneLoaded -= SceneLoaded; SceneManager.sceneUnloaded -= SceneUnloaded;
             // Shut down the coordinator before removing its workers, including during domain reload.
             if (worlds.Count > 0) StopSession(); else ReleaseWorkers();
-            if (instance == this) instance = null;
         }
         public bool Expanded => expanded;
         public void ToggleExpanded() => expanded = !expanded;

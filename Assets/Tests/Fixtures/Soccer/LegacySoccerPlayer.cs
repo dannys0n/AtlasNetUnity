@@ -2,7 +2,7 @@ using AtlasNet;
 using AtlasNet.Samples.Soccer;
 using UnityEngine;
 
-// Historical M2 variants and prediction test fixtures only.
+// Client authority and prediction test fixtures only.
 public sealed class LegacySoccerPlayer : SoccerPlayer
 {
     [SerializeField] bool allowMovement = true;

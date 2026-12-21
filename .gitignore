@@ -115,3 +115,10 @@ crashlytics-build.properties
 /.atlasnet-deployment/
 /Assets/AtlasNet Deployment Profiles/
 /Assets/AtlasNet Deployment Profiles.meta
+
+# Local milestone material and raw presentation sources
+/Assets/M2/
+/Assets/M2.meta
+/Assets/StreamingAssets/M2/
+/Assets/StreamingAssets/M2.meta
+/website/New folder/
