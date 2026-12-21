@@ -5,6 +5,7 @@ using UnityEngine;
 
 namespace AtlasNet
 {
+    public enum ClientStartup { Manual, BrowserOnly, AllClients }
     public enum NetworkLogLevel { Full, Warnings, Errors, None }
 
     /// <summary>Unity component and gameplay API. Backend routing is an internal implementation detail.</summary>
@@ -44,7 +45,42 @@ namespace AtlasNet
         [SerializeField] private WorldBackendProvider backendProvider;
         [SerializeField] private bool editorLoopback;
         [SerializeField] private bool startLoopbackAutomatically;
-        public bool UsesEditorLoopback => Application.isEditor && editorLoopback;
+        [SerializeField] private ClientStartup autoConnectOnStartup;
+        [SerializeField] private bool useBrowserHostAddress;
+        private bool localClusterRequested;
+        public bool UsesEditorLoopback => Application.isEditor && editorLoopback && !localClusterRequested;
+        public ClientStartup AutoConnectOnStartup { get => autoConnectOnStartup; set => autoConnectOnStartup = value; }
+        public bool UseBrowserHostAddress { get => useBrowserHostAddress; set => useBrowserHostAddress = value; }
+
+        public static bool TryBrowserEndpoint(string url, out string host, out ushort port, out bool manual)
+        {
+            host = null;
+            port = 0;
+            manual = false;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var page) ||
+                (page.Scheme != "http" && page.Scheme != "https")) return false;
+            bool secure = page.Scheme == "https";
+            host = page.Scheme + "://" + page.Host + (secure ? "/atlasnet" : "");
+            port = secure ? (ushort)page.Port : (ushort)5921;
+            manual = Array.IndexOf(page.Query.TrimStart('?').Split('&'), "join=manual") >= 0;
+            return true;
+        }
+
+#if UNITY_EDITOR
+        private const string LocalJoinKey = "AtlasNet.Local.ConnectEditor";
+        [UnityEditor.InitializeOnLoadMethod]
+        private static void RegisterLocalJoinCleanup()
+        {
+            UnityEditor.EditorApplication.playModeStateChanged -= ClearLocalJoin;
+            UnityEditor.EditorApplication.playModeStateChanged += ClearLocalJoin;
+        }
+
+        private static void ClearLocalJoin(UnityEditor.PlayModeStateChange state)
+        {
+            if (state == UnityEditor.PlayModeStateChange.EnteredEditMode)
+                UnityEditor.SessionState.EraseBool(LocalJoinKey);
+        }
+#endif
         [SerializeField] private bool runInBackground = true;
         public bool RunInBackground => runInBackground;
         public static NetworkManager Singleton { get; private set; }
@@ -230,6 +266,10 @@ namespace AtlasNet
 
         private void Awake()
         {
+#if UNITY_EDITOR
+            localClusterRequested = UnityEditor.SessionState.GetBool(LocalJoinKey, false);
+            if (localClusterRequested) UnityEditor.SessionState.EraseBool(LocalJoinKey);
+#endif
             ValidateRegistry();
             if (!Singleton) Singleton = this;
             if (runInBackground) Application.runInBackground = true;
@@ -237,15 +277,42 @@ namespace AtlasNet
         private void Start()
         {
 #if UNITY_EDITOR
-            if (UsesEditorLoopback && startLoopbackAutomatically && !IsRunning)
-                StartHost();
+            if (localClusterRequested)
+            {
+                if (!IsRunning)
+                {
+                    ConfigureConnection("127.0.0.1", 5919);
+                    StartClient();
+                }
+                return;
+            }
+            if (UsesEditorLoopback)
+            {
+                if (startLoopbackAutomatically && !IsRunning) StartHost();
+                return;
+            }
 #endif
 #if UNITY_SERVER || UNITY_STANDALONE_LINUX
-            // A custom provider owns its startup (for example Soccer assigns spawn positions first).
-            if (backendProvider || UsesEditorLoopback || IsRunning) return;
             var args = Environment.GetCommandLineArgs();
             if (Array.IndexOf(args, "-atlasnet-socket") >= 0 && Array.IndexOf(args, "-atlasnet-shard") >= 0)
-                StartWorker();
+            {
+                // Custom providers control their own worker startup.
+                if (!backendProvider && !IsRunning) StartWorker();
+                return;
+            }
+#endif
+#if !UNITY_SERVER
+            if (IsRunning) return;
+            bool connect = autoConnectOnStartup == ClientStartup.AllClients;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (TryBrowserEndpoint(Application.absoluteURL, out var host, out var port, out var manual))
+            {
+                if (useBrowserHostAddress)
+                    NetworkTransport.SetWebSocketEndpoint(host, port, host.StartsWith("https:", StringComparison.Ordinal));
+                connect = !manual && autoConnectOnStartup != ClientStartup.Manual;
+            }
+#endif
+            if (connect) StartClient();
 #endif
         }
 

@@ -147,6 +147,12 @@ namespace AtlasNet.Editor
                 }
 
                 EditorGUILayout.Space();
+                EditorGUILayout.LabelField("Client Connection", EditorStyles.boldLabel);
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("autoConnectOnStartup"),
+                    new GUIContent("Auto Connect on Startup", "Start a client automatically on browser builds or all clients. Choose Manual for a lobby or authentication flow."));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("useBrowserHostAddress"),
+                    new GUIContent("Use Browser Host Address", "Use the page host for WebSocket connections. HTTP uses port 5921. HTTPS uses the page port and /atlasnet."));
+                EditorGUILayout.Space();
                 EditorGUILayout.LabelField("Editor Testing", EditorStyles.boldLabel);
                 var loopback = serializedObject.FindProperty("editorLoopback");
                 EditorGUILayout.PropertyField(loopback, new GUIContent("Editor Loopback", "Use one in-process host during Play Mode. Player builds ignore these settings."));
