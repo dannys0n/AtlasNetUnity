@@ -1,5 +1,5 @@
 ---
-title: NetworkRigidbody and NetworkAnimator
+title: Physics and animation
 description: Configure physics authority and replicate Animator parameters and triggers.
 ---
 
@@ -7,12 +7,7 @@ description: Configure physics authority and replicate Animator parameters and t
 
 Add `Rigidbody`, `NetworkObject`, [NetworkTransform](../components/network-transform.md) and `NetworkRigidbody` to the root. Set **Position** and **Rotation** to **Server** for server simulation.
 
-| NetworkRigidbody setting | Default | Effect |
-| --- | --- | --- |
-| Auto Update Kinematic State | On | Keep remote replicas kinematic as authority changes. |
-| Auto Set Kinematic On Despawn | On | Keep released and pooled bodies kinematic. |
-| Max Remote Push Speed | 3 units/s | Limit the requested speed of a cross-worker push. |
-| Max Remote Push Force | 30 | Cap the contribution of one cross-worker push. |
+See [NetworkRigidbody settings](../components/network-rigidbody.md) for kinematic state and remote push limits.
 
 ## Apply physics only on authority
 
@@ -50,13 +45,7 @@ The driver's worker temporarily simulates a prop's ghost. The original worker st
 
 Add `NetworkAnimator` to the network root. Assign the child Animator. Use matching controllers on all peers.
 
-| Setting | Default | Effect |
-| --- | --- | --- |
-| Animator | Automatic | Finds a child Animator when unassigned. Assign explicitly if several exist. |
-| Authority Mode | Server | Choose Owner for owner-driven presentation. |
-| Send Interval (Ticks) | 1 | How often to check for changes. |
-| Synchronize Layer Weights | Off | Include layer weights in updates. |
-| Parameters to Synchronize | No manual exclusions | Uncheck local-only parameters. Curve-controlled parameters are excluded. |
+See [NetworkAnimator settings](../components/network-animator.md) for writers, layer weights and excluded parameters.
 
 ### Trigger an animation
 

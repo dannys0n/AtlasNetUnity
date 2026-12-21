@@ -7,7 +7,7 @@ description: Configure visibility, transfer private state and verify a shard cro
 
 ## Interest controls which replicas you receive
 
-Add `NetworkInterestSource` to the registered native player prefab root before starting the shards.
+Add [NetworkInterestSource](../components/network-interest-source.md) to the registered native player prefab root before starting the shards.
 
 | Field | Default | Effect |
 | --- | --- | --- |

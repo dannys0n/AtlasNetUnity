@@ -7,8 +7,8 @@ Start with a scene containing one [NetworkManager](../components/network-manager
 
 ## Set up the prefab
 
-1. Add **NetworkObject** to the player root.
-2. Add your `NetworkBehaviour` scripts to the same root. AtlasNet discovers behaviours on that GameObject only.
+1. Add [NetworkObject](../components/network-object.md) to the player root.
+2. Add your [NetworkBehaviour](../components/network-behaviour.md) scripts to the same root. AtlasNet discovers behaviours on that GameObject only.
 3. Add [NetworkTransform](../components/network-transform.md) for movement. For the [owner movement example](./movement.md#client-authoritative-movement), set **Position** and **Rotation** to **Owner**.
 4. Save the prefab. Keep meshes, cameras and animation rigs on children.
 
@@ -25,6 +25,8 @@ Player
 Use `using AtlasNet;` in gameplay scripts. If you use an assembly definition, reference `AtlasNet.Unity`.
 
 ## Register spawnable prefabs
+
+A [NetworkPrefabsList](../components/network-prefabs-list.md) can be shared by multiple managers.
 
 1. In the Project window, select **Create → AtlasNet → Network Prefabs List**.
 2. Add each spawnable prefab to **Network Prefabs**.

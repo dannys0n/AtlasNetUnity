@@ -23,7 +23,7 @@ AtlasNet Unity connects Unity clients to a shared world. Each server process, or
 
 ## Reference
 
-- [Components](./components/network-manager.md) — Inspector fields and defaults
+- [Components](./reference/api.md#built-in-components) — Inspector fields and defaults
 - [Gameplay API](./reference/api.md) — properties, methods and callbacks
 - [Backend support](./reference/backends.md) — what works in each environment
 - [Troubleshooting](./troubleshooting.md) — symptoms and fixes

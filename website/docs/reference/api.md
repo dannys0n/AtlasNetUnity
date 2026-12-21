@@ -91,16 +91,24 @@ Manual serialization must have a matching read/write layout. The framework does 
 
 ## Built-in components
 
-| Type | Important configuration / API |
+| Type | Purpose |
 | --- | --- |
-| `NetworkPrefabsList` | Reusable `.asset` prefab references, assigned on the manager |
-| `NetworkTransform` | Inspector target, position, rotation, optional scale, independent `TransformWriter.Server`/`Owner`, interpolation, `UseHalfFloatPrecision` |
-| `NetworkRigidbody` | Root physics with matching transform writers, optional automatic kinematic handling on authority change and despawn |
-| `PredictedCharacterController`, `PredictedBehaviour<TInput, TState>` | Provisional [client prediction API](../guides/prediction.md) for built-in and custom motors |
-| `NetworkAnimator` | Animator reference, `AnimatorWriter.Server`/`Owner`, `SetTrigger(string)`, `SetTrigger(int)`, `ResetTrigger(string)`, `ResetTrigger(int)`, `IsParameterSynchronized(int)` |
-| `NetworkInterestSource` | Native player prefab `Radius` and `ExitPadding` |
-
-Some configuration is serialized Inspector data rather than public setters. See [component setup](../guides/prefabs-components.md) instead of assuming NGO's entire runtime configuration API exists.
+| [AttributedPredictedBehaviour](../components/attributed-predicted-behaviour.md) | Use named methods marked with [Replicate] and [Reconcile] for a custom predicted motor. |
+| [NetworkAnimator](../components/network-animator.md) | Replicates Animator state, selected parameters and optional layer weights. |
+| [NetworkBehaviour](../components/network-behaviour.md) | Base class for gameplay scripts that receive network callbacks, declare replicated fields or send RPCs. |
+| [NetworkDiagnostics](../components/network-diagnostics.md) | Displays network traffic, round-trip time and the local replica count during Play Mode. |
+| [NetworkInterestSource](../components/network-interest-source.md) | Sets the distance at which a native player receives nearby replicas. |
+| [NetworkManager](../components/network-manager.md) | Configure startup, player spawning, registration and shard settings. |
+| [NetworkObject](../components/network-object.md) | Gives a spawned prefab its network identity and tracks its owner and simulation shard. |
+| [NetworkPrefabsList](../components/network-prefabs-list.md) | A ScriptableObject asset that registers the prefabs a NetworkManager can spawn. |
+| [NetworkRigidbody](../components/network-rigidbody.md) | Runs 3D physics on the transform writer and keeps remote bodies kinematic by default. |
+| [NetworkSimulator](../components/network-simulator.md) | Adds delay, jitter and selective transform loss to incoming client messages after transport. |
+| [NetworkTransform](../components/network-transform.md) | Choose transform writers, axes, send thresholds and interpolation. |
+| [NetworkTransportProvider](../components/network-transport-provider.md) | ScriptableObject factory for a message transport used by a custom backend. |
+| [PredictedBehaviour](../components/predicted-behaviour.md) | Base class for custom movement that predicts owner input and replays unacknowledged ticks after a server correction. |
+| [PredictedCharacterController](../components/predicted-character-controller.md) | Predicts character movement on the owning client and reconciles it with the server simulation. |
+| [AtlasNetTransport](../components/transport.md) | Set native and browser endpoints and client timeouts. |
+| [WorldBackendProvider](../components/world-backend-provider.md) | ScriptableObject factory for a custom world backend. |
 
 ## Optional ticket admission
 

@@ -29,3 +29,5 @@ manager.StartClient();
 ```
 
 Call `ClearWebSocketEndpoint()` while stopped to restore the shared endpoint. See [browser host resolution](../guides/connections.md#join-from-a-browser) for the Local and Cloud defaults.
+
+[View AtlasNetTransport source](https://github.com/dannys0n/AtlasNetUnity/blob/main/Packages/com.atlasnet.unity/Runtime/AtlasNetTransport.cs)

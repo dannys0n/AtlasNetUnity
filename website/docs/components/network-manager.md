@@ -50,3 +50,5 @@ Defaults below describe a newly added component. Prefabs and samples can overrid
 | Delegate Physics Contacts | Off | Experimental contact simulation for up to three props. Requires a positive halo on both shards. |
 
 See [NetworkManager methods](../reference/api.md#networkmanager) and [backend compatibility](../reference/backends.md).
+
+[View NetworkManager source](https://github.com/dannys0n/AtlasNetUnity/blob/main/Packages/com.atlasnet.unity/Runtime/NetworkManager.cs)

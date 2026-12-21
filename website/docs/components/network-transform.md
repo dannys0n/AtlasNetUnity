@@ -54,3 +54,5 @@ public void Teleport(Vector3 position, Quaternion rotation, Vector3 scale)
 Call on the simulation authority. Only enabled server-written channels change. With the defaults, teleport updates position and leaves the owner's rotation alone. Calling without authority or without a server-written channel throws `InvalidOperationException`.
 
 See [movement examples](../guides/movement.md) and [physics setup](../guides/physics-animation.md).
+
+[View NetworkTransform source](https://github.com/dannys0n/AtlasNetUnity/blob/main/Packages/com.atlasnet.unity/Runtime/NetworkTransform.cs)

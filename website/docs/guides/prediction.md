@@ -11,6 +11,8 @@ Prediction is experimental. Component settings and C# signatures may change whil
 
 ## Set up a character
 
+See [PredictedCharacterController](../components/predicted-character-controller.md) for movement settings and input parameters.
+
 1. Add **Predicted Character Controller** to the player prefab root alongside **NetworkObject** and Unity's **CharacterController**.
 2. Assign **Visual Root** to a direct child if you want owner smoothing. Keep collision and simulation on the prefab root. Prediction already synchronizes that root's pose.
 3. Register the prefab in a **Network Prefabs List** and assign it as the manager's **Default Player Prefab** if players should spawn automatically.
@@ -19,6 +21,8 @@ Prediction is experimental. Component settings and C# signatures may change whil
 Use matching controller settings and static level colliders on the owner and authoritative worker. In the Inspector, **Smooth Owner Visuals** handles presentation around ticks and corrections. **Interpolate Remote Copies** smooths other players. **Advanced** exposes state send interval, interpolation buffer, and snap distances.
 
 ## Write a custom motor
+
+Choose [PredictedBehaviour](../components/predicted-behaviour.md) for overrides or [AttributedPredictedBehaviour](../components/attributed-predicted-behaviour.md) for named callbacks.
 
 Derive from `PredictedBehaviour<TInput, TState>`. Both types are unmanaged structs that implement `IPredictionData`. Serialize their fields in the same order on every peer.
 
