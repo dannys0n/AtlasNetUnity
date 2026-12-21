@@ -1,0 +1,19 @@
+node:
+  spatial_processor: avx2
+  capabilities: [Database, Shard, ControllerEligible, ClientIngress]
+  modules:
+    - /opt/atlasnet/AtlasNetUnityShard.so
+    - /opt/atlasnet/AtlasNetSteamNetSock.so
+  valkey:
+    uri: tcp://valkey:6379
+  shards:
+    max_count: @COUNT@
+  ingress-listeners:
+    - transport: SteamNetSock
+      port: 5919
+      spawn: Static(UnityShard,0:0:0)
+      admission: Unity
+    - transport: UnityWebSocketBridge
+      port: 5920
+      spawn: Static(UnityShard,0:0:0)
+      admission: Unity

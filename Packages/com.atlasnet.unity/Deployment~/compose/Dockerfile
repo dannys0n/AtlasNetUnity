@@ -3,6 +3,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends libstdc++6 liba
 WORKDIR /opt/atlasnet
 ENV LD_LIBRARY_PATH=/opt/atlasnet
 COPY runtime/ ./
-RUN chmod +x AtlasNetNode AtlasNetShardWorker unity/NativeSoccer.x86_64
-ENV ATLASNET_UNITY_SERVER=/opt/atlasnet/unity/NativeSoccer.x86_64
+RUN chmod +x AtlasNetNode AtlasNetShardWorker unity/AtlasNetServer.x86_64
+ENV ATLASNET_UNITY_SERVER=/opt/atlasnet/unity/AtlasNetServer.x86_64
 ENTRYPOINT ["/opt/atlasnet/AtlasNetNode"]

@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -17,12 +18,10 @@ using UnityEngine.Networking;
 
 namespace AtlasNet.Editor
 {
-    public sealed class AtlasNetDeploymentWindow : EditorWindow
+    public sealed partial class AtlasNetDeploymentWindow : EditorWindow
     {
         private static readonly string Project = Path.GetDirectoryName(Application.dataPath);
         private const string DefaultBuildFolder = "AtlasNet Development";
-        private const string GeneratedProfileDirectory = "Assets/AtlasNet Deployment Profiles";
-        private const string SoccerSceneGuid = "56784a14936941a49b1d5654b6209b7b";
         private static string BundledDeployment => Path.Combine(
             UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.atlasnet.unity").resolvedPath,
             "Deployment~");
@@ -32,7 +31,7 @@ namespace AtlasNet.Editor
         private static string BuildRelativePath => Path.Combine("Builds", BuildFolderName);
         private static string Output => Path.Combine(Project, BuildRelativePath);
         private static string WindowsRelativePath => EditorPrefs.GetString(Preferences + "WindowsOutput",
-            Path.Combine("Builds", "NativeSoccer-Windows"));
+            Path.Combine("Builds", "AtlasNet-Windows"));
         private static string DisplayPath(string relative) => Path.DirectorySeparatorChar + relative;
         private static readonly ConcurrentQueue<string> Lines = new();
         private static Process operation;
@@ -45,9 +44,9 @@ namespace AtlasNet.Editor
 
         private TextField integration, terraform, profile, cidr, runtime;
         private IntegerField workers;
-        private ObjectField serverProfile, webProfile;
+        private ObjectField serverProfile, webProfile, windowsProfile;
         private VisualElement inputs;
-        private Foldout terraformStep, buildStep, packageStep, startStep, deployStep, teardownStep;
+        private Foldout terraformStep, buildStep, nativeStep, packageStep, startStep, deployStep, teardownStep;
         private Button deployBuild, buildLinux, containerize;
         private Label awsStatus, terraformStatus, linuxStatus, buildStatus, dockerStatus, runtimeStatus, packageStatus, deployStatus;
         private Image qrImage;
@@ -98,7 +97,11 @@ namespace AtlasNet.Editor
 
             inputs = new VisualElement();
             scroll.Add(inputs);
+            AddTargetTabs();
             var setup = Step("1. Connect to AWS");
+            cloudSetup = setup;
+            localSetup = Step("1. Check local requirements");
+            AddLocalRequirements();
             var sibling = Path.GetFullPath(Path.Combine(Project, "..", "AtlasNet", "integrations", "UnityNative", "terraform"));
             integration = Folder(setup, "Integration tools", "Integration", Path.Combine(BundledDeployment, "terraform"));
             profile = Text(setup, "AWS CLI profile", "Profile", "default");
@@ -110,7 +113,7 @@ namespace AtlasNet.Editor
             ActionButton(setupActions, "Validate AWS", () => Run("CheckAws")).AddToClassList("primary");
             awsStatus = StepStatus(setupActions);
 
-            buildStep = Step("2. Build your game server");
+            buildStep = Step("2. Build your game");
             var buildFolder = new TextField("Build Folder Name") { value = BuildFolderName, isDelayed = true };
             buildFolder.tooltip = "A folder inside this project's Builds directory.";
             buildStep.Add(buildFolder);
@@ -145,16 +148,17 @@ namespace AtlasNet.Editor
             Help(linuxRequirements, "Required to build the headless Linux x64 server for AtlasNet. In Unity Hub, open Installs, choose Add modules for this Editor version, and select Linux Dedicated Server Build Support. Restart the Editor after installation.");
             ActionButton(linuxRequirements, "Install", InstallLinuxSupport).AddToClassList("requirement-action");
             linuxStatus = StepStatus(linuxRequirements);
-            serverProfile = Profile(buildStep, "Linux Dedicated Server", "ServerProfile", "Native Soccer - Linux Server");
-            webProfile = Profile(buildStep, "Web client", "WebProfile", "Native Soccer - Web Client");
+            ActionButton(buildStep, "Open Build Profiles", OpenProfiles);
+            serverProfile = Profile(buildStep, "Linux Dedicated Server", "ServerProfile", BuildKind.LinuxServer);
+            webProfile = Profile(buildStep, "Web client", "WebProfile", BuildKind.Web);
             var buildActions = Row(buildStep);
             buildLinux = ActionButton(buildActions, "Build server", () => Build(serverProfile, BuildKind.LinuxServer));
             ActionButton(buildActions, "Build Web client", () => Build(webProfile, BuildKind.Web));
-            Help(buildActions, "Build the Web client for browser players. If Unity switches to the Web profile, click Build Web client again when the switch finishes.");
+            Help(buildActions, "Build the Web client for browser players. Unity switches profiles and resumes the build automatically.");
             buildStatus = StepStatus(buildActions);
 
-            var nativeStep = Step("2.5. Build native clients (optional)");
-            var windowsProfile = Profile(nativeStep, "Windows client", "WindowsProfile", "Native Soccer - Windows Client");
+            nativeStep = Step("2.5. Build native clients (optional)");
+            windowsProfile = Profile(nativeStep, "Windows client", "WindowsProfile", BuildKind.WindowsClient);
             var nativePathRow = Row(nativeStep);
             var nativePath = new TextField("Build output path") { value = DisplayPath(WindowsRelativePath), isDelayed = true };
             nativePath.style.flexGrow = 1;
@@ -183,7 +187,7 @@ namespace AtlasNet.Editor
                 () => RevealBuildFolder(Path.Combine(Project, WindowsRelativePath)));
             var nativeActions = Row(nativeStep);
             ActionButton(nativeActions, "Build Windows client", () => Build(windowsProfile, BuildKind.WindowsClient));
-            Help(nativeActions, "Builds NativeSoccer.exe in the selected Windows output folder. Use it to join by native UDP or run Remote Manager.");
+            Help(nativeActions, "Builds AtlasNetClient.exe in the selected Windows output folder for native UDP clients.");
 
             packageStep = Step("3. Containerize your server");
             var dockerRequirements = Row(packageStep);
@@ -262,6 +266,10 @@ namespace AtlasNet.Editor
             ActionButton(stopActions, "Teardown EKS", () => Run("PlanStop")).AddToClassList("destructive");
             Help(stopActions, "Generates a shutdown plan and opens an apply confirmation. Uses the settings from Start/Update EKS Cluster. The image registry, claims volume, and CloudFront hostname are retained.\n\nterraform init\nterraform validate\nterraform output -raw cluster_name\nterraform state list\nterraform plan -destroy -target=... -out=stop.tfplan\nterraform show -json stop.tfplan\nterraform apply stop.tfplan");
 
+            localCluster = Step("3. Run local cluster");
+            AddLocalCluster();
+
+
             var output = new VisualElement { name = "command-output" };
             output.AddToClassList("command-output");
             var outputHeader = Row(output);
@@ -292,13 +300,14 @@ namespace AtlasNet.Editor
             });
             serverProfile.RegisterValueChangedCallback(_ => { SetArtifactStale("Server", true); InvalidatePackage(); });
             webProfile.RegisterValueChangedCallback(_ => { SetArtifactStale("Web", true); InvalidatePackage(); });
-            Refresh();
+            SelectTarget(EditorPrefs.GetBool(Preferences + "LocalTab", true));
         }
 
         private void OnEnable() => EditorApplication.update += UpdateOperation;
 
         private void OnDisable()
         {
+            StopWatching();
             EditorApplication.update -= UpdateOperation;
             EditorApplication.delayCall -= ConfirmStartPlan;
             EditorApplication.delayCall -= ConfirmStopPlan;
@@ -510,43 +519,98 @@ namespace AtlasNet.Editor
             return field;
         }
 
-        private static ObjectField Profile(VisualElement parent, string label, string key, string fallback)
+        private static void OpenProfiles()
         {
-            string defaultPath = "Assets/Settings/Build Profiles/" + fallback + ".asset";
-            string selectedPath = EditorPrefs.GetString(Preferences + key, defaultPath);
-            var selected = AssetDatabase.LoadAssetAtPath<BuildProfile>(selectedPath);
-            if (!selected) selected = LoadBundledSoccerProfile(fallback);
-            var field = new ObjectField(label)
-            {
-                objectType = typeof(BuildProfile),
-                allowSceneObjects = false,
-                value = selected
+            if (!EditorApplication.ExecuteMenuItem("File/Build Profiles"))
+                EditorUtility.DisplayDialog("Build Profiles", "Open File > Build Profiles in Unity.", "OK");
+        }
+
+        private static BuildTarget Target(BuildKind kind) => kind switch
+        {
+            BuildKind.LinuxServer => BuildTarget.StandaloneLinux64,
+            BuildKind.WindowsClient => BuildTarget.StandaloneWindows64,
+            _ => BuildTarget.WebGL
+        };
+
+        private static bool Matches(BuildProfile profile, BuildKind kind)
+        {
+            if (!profile) return false;
+            using var settings = new SerializedObject(profile);
+            return settings.FindProperty("m_BuildTarget")?.intValue == (int)Target(kind) &&
+                (kind == BuildKind.Web || settings.FindProperty("m_Subtarget")?.intValue ==
+                    (int)(kind == BuildKind.LinuxServer ? StandaloneBuildSubtarget.Server : StandaloneBuildSubtarget.Player));
+        }
+
+        private static BuildProfile DetectProfile(BuildKind kind, string key)
+        {
+            var saved = EditorPrefs.GetString(Preferences + key, "");
+            var path = string.IsNullOrEmpty(saved) ? "" : saved.EndsWith(".asset") ? saved : AssetDatabase.GUIDToAssetPath(saved);
+            if (!string.IsNullOrEmpty(path) && AssetDatabase.LoadAssetAtPath<BuildProfile>(path) is BuildProfile selected && Matches(selected, kind))
+                return selected;
+            var matches = AssetDatabase.FindAssets("t:BuildProfile", new[] { "Assets" })
+                .Select(id => AssetDatabase.LoadAssetAtPath<BuildProfile>(AssetDatabase.GUIDToAssetPath(id)))
+                .Where(candidate => Matches(candidate, kind)).ToArray();
+            // Do not silently choose between release, debug and other variants.
+            return matches.Length == 1 ? matches[0] : matches.FirstOrDefault(candidate => candidate == BuildProfile.GetActiveBuildProfile());
+        }
+
+        private ObjectField Profile(VisualElement parent, string label, string key, BuildKind kind)
+        {
+            var row = Row(parent);
+            var field = new ObjectField(label) {
+                objectType = typeof(BuildProfile), allowSceneObjects = false, value = DetectProfile(kind, key)
             };
-            field.RegisterValueChangedCallback(e => EditorPrefs.SetString(Preferences + key, AssetDatabase.GetAssetPath(e.newValue)));
-            parent.Add(field);
+            field.style.flexGrow = 1;
+            row.Add(field);
+            var edit = ActionButton(row, "Edit", () => AssetDatabase.OpenAsset(field.value));
+#if UNITY_6000_7_OR_NEWER
+            var create = ActionButton(row, "Create", () =>
+            {
+                // Unity platform identifiers are stable across projects.
+                var id = kind switch
+                {
+                    BuildKind.LinuxServer => "91d938b35f6f4798811e41f2acf9377f",
+                    BuildKind.WindowsClient => "4e3c793746204150860bf175a9a41a05",
+                    _ => "84a3bb9e7420477f885e98145999eb20"
+                };
+                try
+                {
+                    BuildProfile.CreateBuildProfile(new UnityEngine.GUID(id), "AtlasNet - " + label, ProfileCreated);
+                }
+                catch (Exception e) { Append(e.Message); Refresh(); }
+            });
+            create.tooltip = "Create a profile using the project's global scene list. Install the target module first.";
+#endif
+            void UpdateButtons()
+            {
+                edit.SetEnabled(field.value != null);
+#if UNITY_6000_7_OR_NEWER
+                create.style.display = field.value ? DisplayStyle.None : DisplayStyle.Flex;
+#endif
+            }
+            field.RegisterValueChangedCallback(e =>
+            {
+                if (e.newValue && !Matches((BuildProfile)e.newValue, kind))
+                {
+                    field.SetValueWithoutNotify(e.previousValue);
+                    Append($"Select a compatible {label} profile.");
+                    Refresh();
+                    return;
+                }
+                EditorPrefs.SetString(Preferences + key, e.newValue ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(e.newValue)) : "");
+                UpdateButtons();
+            });
+            UpdateButtons();
             return field;
         }
 
-        private static BuildProfile LoadBundledSoccerProfile(string name)
+        private void ProfileCreated(BuildProfile created)
         {
-            string scene = AssetDatabase.GUIDToAssetPath(SoccerSceneGuid);
-            if (string.IsNullOrEmpty(scene) || !scene.StartsWith("Assets/", StringComparison.Ordinal))
-                return null;
-
-            string path = GeneratedProfileDirectory + "/" + name + ".asset";
-            string destination = Path.Combine(Project, path);
-            if (!File.Exists(destination))
-            {
-                string template = Path.Combine(BundledDeployment, "profiles", name + ".asset");
-                string profile = File.ReadAllText(template);
-                profile = System.Text.RegularExpressions.Regex.Replace(profile,
-                    @"(?m)(^    m_path: )[^
-]+", match => match.Groups[1].Value + scene);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination));
-                File.WriteAllText(destination, profile);
-                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
-            }
-            return AssetDatabase.LoadAssetAtPath<BuildProfile>(path);
+            if (!created) { Append("Could not create profile. Check installed platform modules."); Refresh(); return; }
+            var field = Matches(created, BuildKind.Web) ? webProfile :
+                Matches(created, BuildKind.LinuxServer) ? serverProfile : windowsProfile;
+            field.value = created;
+            Selection.activeObject = created;
         }
 
         private static void SeedLocalTerraform()
@@ -592,35 +656,52 @@ namespace AtlasNet.Editor
 
         private enum BuildKind { LinuxServer, Web, WindowsClient }
 
-        private void Build(ObjectField field, BuildKind kind)
+        [SerializeField] private BuildProfile pendingProfile;
+        [SerializeField] private BuildKind pendingKind;
+
+        private void ResumeBuild()
+        {
+            if (!pendingProfile || serverProfile == null || EditorApplication.isCompiling || EditorApplication.isUpdating || BuildPipeline.isBuildingPlayer) return;
+            var field = pendingKind == BuildKind.Web ? webProfile : pendingKind == BuildKind.LinuxServer ? serverProfile : windowsProfile;
+            var expected = pendingProfile;
+            pendingProfile = null;
+            if (EditorUtility.scriptCompilationFailed || field.value != expected)
+            {
+                Append("Build cancelled. Check compilation and selected profile.");
+                Refresh();
+                return;
+            }
+            Build(field, pendingKind, true);
+        }
+
+        private void Build(ObjectField field, BuildKind kind, bool resuming = false)
         {
             try
             {
+                if (EditorApplication.isPlayingOrWillChangePlaymode) throw new InvalidOperationException("Exit Play Mode before building.");
                 if (kind == BuildKind.LinuxServer && !HasLinuxServerSupport())
                     throw new InvalidOperationException("Install Linux Dedicated Server Build Support before building the server.");
                 if (field.value is not BuildProfile buildProfile) throw new InvalidOperationException("Select a build profile.");
-                // BuildProfile stores the platform and standalone subtarget in serialized fields.
-                using var settings = new SerializedObject(buildProfile);
-                int? target = settings.FindProperty("m_BuildTarget")?.intValue;
-                int? subtarget = settings.FindProperty("m_Subtarget")?.intValue;
-                var (expectedTarget, expectedSubtarget, folder, filename, profileName, artifact) = kind switch
+                if (!Matches(buildProfile, kind)) throw new InvalidOperationException($"Select a compatible {kind} profile.");
+#if UNITY_6000_7_OR_NEWER
+                if (!buildProfile.GetScenesForBuild().Any())
+                    throw new InvalidOperationException("Enable a startup scene in Build Profiles before building.");
+#endif
+                var (folder, filename, artifact) = kind switch
                 {
-                    BuildKind.LinuxServer => (BuildTarget.StandaloneLinux64, (int?)StandaloneBuildSubtarget.Server,
-                        "linux", "NativeSoccer.x86_64", "Linux x64 Dedicated Server", "Server"),
-                    BuildKind.WindowsClient => (BuildTarget.StandaloneWindows64, (int?)StandaloneBuildSubtarget.Player,
-                        "windows", "NativeSoccer.exe", "Windows x64 client", null),
-                    _ => (BuildTarget.WebGL, (int?)null, "web", null, "Web", "Web")
+                    BuildKind.LinuxServer => ("linux", "AtlasNetServer.x86_64", "Server"),
+                    BuildKind.WindowsClient => ("windows", "AtlasNetClient.exe", (string)null),
+                    _ => ("web", null, "Web")
                 };
-                if (target != (int)expectedTarget || (expectedSubtarget.HasValue && subtarget != expectedSubtarget))
-                    throw new InvalidOperationException($"Select a {profileName} build profile.");
-                if (kind == BuildKind.Web &&
-                    (BuildProfile.GetActiveBuildProfile() != buildProfile ||
-                        EditorUserBuildSettings.activeBuildTarget != BuildTarget.WebGL))
+                if (BuildProfile.GetActiveBuildProfile() != buildProfile || EditorUserBuildSettings.activeBuildTarget != Target(kind))
                 {
+                    if (resuming) throw new InvalidOperationException("Unity did not activate the requested profile. Check installed platform modules.");
+                    if (!UnityEditor.SceneManagement.EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+                    pendingKind = kind;
+                    pendingProfile = buildProfile;
+                    result = $"Switching to {buildProfile.name}";
+                    Append(result);
                     BuildProfile.SetActiveBuildProfile(buildProfile);
-                    result = "Switching to the Web build profile";
-                    failed = false;
-                    Append("After Unity finishes switching to the Web profile, click Build Web client again.");
                     Refresh();
                     return;
                 }
@@ -635,7 +716,7 @@ namespace AtlasNet.Editor
                     SetArtifactStale(artifact, true);
                     InvalidatePackage();
                 }
-                Append($"> Unity BuildPipeline ({profileName})");
+                Append($"> Unity BuildPipeline ({kind})");
                 var report = BuildPipeline.BuildPlayer(new BuildPlayerWithProfileOptions
                 {
                     buildProfile = buildProfile,
@@ -649,7 +730,7 @@ namespace AtlasNet.Editor
                     ? $"Build ready at {destination}"
                     : $"Build result: {report.summary.result}. See the Unity Console.");
             }
-            catch (Exception error) { result = "Failed"; failed = true; Append(error.Message); }
+            catch (Exception error) { pendingProfile = null; result = "Failed"; failed = true; Append(error.Message); }
             Refresh();
         }
 
@@ -732,7 +813,7 @@ namespace AtlasNet.Editor
                 if (action == "Package") SetArtifactStale("Package", true);
                 Append("> " + action);
             }
-            catch (Exception error) { result = "Failed"; failed = true; Append(error.Message); }
+            catch (Exception error) { pendingProfile = null; result = "Failed"; failed = true; Append(error.Message); }
             Refresh();
         }
 
@@ -804,12 +885,15 @@ namespace AtlasNet.Editor
 
         private void UpdateOperation()
         {
+            ResumeBuild();
+            PollLocalLogs();
             if (operation == null) return;
             bool finished = operation.HasExited;
             if (finished) operation.WaitForExit();
             bool changed = false;
             while (Lines.TryDequeue(out string line))
             {
+                ReadLocalOutput(line);
                 if (line.StartsWith("Browser: https://", StringComparison.Ordinal)) joinUrl = line.Substring(9);
                 if (line.StartsWith("Native UDP: ", StringComparison.Ordinal)) nativeAddress = line.Substring(12);
                 Append(line);
@@ -856,9 +940,16 @@ namespace AtlasNet.Editor
                     }
                 }
                 else if (running == "Deploy" || running == "Status") joinUrl = nativeAddress = null;
+                FinishLocal(running, exitCode);
                 operation.Dispose();
                 operation = null;
                 running = null;
+                if (pendingLocal != null)
+                {
+                    string next = pendingLocal;
+                    pendingLocal = null;
+                    LocalCommand(next, "compose version --short");
+                }
                 changed = true;
             }
             if (changed) Refresh();
@@ -875,13 +966,17 @@ namespace AtlasNet.Editor
         private void Refresh()
         {
             if (log == null) return;
-            bool idle = operation == null && cidrLookup == null;
-            bool serverReady = ArtifactReady("Server", Path.Combine("linux", "NativeSoccer.x86_64"));
+            bool idle = !pendingProfile && operation == null && cidrLookup == null;
+            bool serverReady = ArtifactReady("Server", Path.Combine("linux", "AtlasNetServer.x86_64"));
             bool webReady = WebBuildReady();
             bool packaged = ArtifactReady("Package", Path.Combine("deployment", "release.json"));
             inputs.SetEnabled(idle);
             SetStepAvailable(terraformStep, awsReady);
-            SetStepAvailable(buildStep, awsReady);
+            bool localValidated = linuxEngine && composeAvailable;
+            SetStepAvailable(buildStep, localSelected ? localValidated : awsReady);
+            SetStepAvailable(nativeStep, !localSelected || localValidated);
+            SetStepAvailable(localCluster, localValidated);
+            RefreshLocal(serverReady, webReady);
             SetStepAvailable(packageStep, awsReady && serverReady);
             bool infrastructureReady = awsReady && terraformReady;
             SetStepAvailable(startStep, infrastructureReady);
@@ -927,15 +1022,17 @@ namespace AtlasNet.Editor
 
         private void UpdateQr()
         {
-            if (!string.Equals(renderedUrl, joinUrl, StringComparison.Ordinal))
+            string target = localSelected ? (webRunning && activeHost != Loopback ? LocalUrl : null) : joinUrl;
+            var image = localSelected ? localQr : qrImage;
+            if (!string.Equals(renderedUrl, target, StringComparison.Ordinal))
             {
                 DestroyQr();
-                renderedUrl = joinUrl;
-                if (Uri.TryCreate(joinUrl, UriKind.Absolute, out var url) &&
+                renderedUrl = target;
+                if (Uri.TryCreate(target, UriKind.Absolute, out var url) &&
                     (url.Scheme == Uri.UriSchemeHttp || url.Scheme == Uri.UriSchemeHttps))
                 {
                     const int border = 4;
-                    var code = QrCode.EncodeText(joinUrl, QrCode.Ecc.Medium);
+                    var code = QrCode.EncodeText(target, QrCode.Ecc.Medium);
                     int size = code.Size + 2 * border;
                     var pixels = new Color32[size * size];
                     for (int y = 0; y < size; y++)
@@ -946,17 +1043,18 @@ namespace AtlasNet.Editor
                     qrTexture.Apply(false, false);
                     // Use a whole number of display pixels per QR module.
                     int displaySize = size * Math.Max(1, 176 / size);
-                    qrImage.style.width = displaySize;
-                    qrImage.style.height = displaySize;
-                    qrImage.image = qrTexture;
+                    image.style.width = displaySize;
+                    image.style.height = displaySize;
+                    image.image = qrTexture;
                 }
             }
-            qrImage.style.display = qrTexture == null ? DisplayStyle.None : DisplayStyle.Flex;
+            image.style.display = qrTexture == null ? DisplayStyle.None : DisplayStyle.Flex;
         }
 
         private void DestroyQr()
         {
             if (qrImage != null) qrImage.image = null;
+            if (localQr != null) localQr.image = null;
             if (qrTexture != null) DestroyImmediate(qrTexture);
             qrTexture = null;
             renderedUrl = null;

@@ -310,8 +310,8 @@ switch ($Action) {
             if (!(Test-Path -LiteralPath (Join-Path $web 'index.html') -PathType Leaf)) { throw 'Build the Web client first.' }
         }
 
-        Require-LinuxX64 (Join-Path $server 'NativeSoccer.x86_64')
-        if (!(Test-Path -LiteralPath (Join-Path $server 'NativeSoccer_Data') -PathType Container)) { throw 'Build the Linux Dedicated Server first.' }
+        Require-LinuxX64 (Join-Path $server 'AtlasNetServer.x86_64')
+        if (!(Test-Path -LiteralPath (Join-Path $server 'AtlasNetServer_Data') -PathType Container)) { throw 'Build the Linux Dedicated Server first.' }
 
         $tag = "dev-$([DateTime]::UtcNow.ToString('yyyyMMdd-HHmmssfff'))"
         $stage = Join-Path $out $tag

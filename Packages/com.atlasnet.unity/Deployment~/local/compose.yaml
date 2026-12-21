@@ -1,0 +1,38 @@
+services:
+  valkey:
+    image: valkey/valkey:9.0
+    command: ["valkey-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  atlasnet:
+    platform: linux/amd64
+    build:
+      context: .
+      additional_contexts:
+        unity: '@SERVER@'
+        binaries: '@RUNTIME@'
+    environment:
+      ATLASNET_SOCCER_MATCH_CLAIM: /tmp/atlasnet-native-soccer-ball
+    tmpfs: [/tmp]
+    depends_on:
+      valkey:
+        condition: service_healthy
+    ports: ["127.0.0.1:5919:5919/udp"]
+    command: ["--node-config", "/opt/atlasnet/node.yaml", "--cluster-config", "/opt/atlasnet/cluster.yaml"]
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q ':1720 .* 0A ' /proc/net/tcp /proc/net/tcp6"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  websocket:
+    build:
+      context: .
+      dockerfile: WebSocket.Dockerfile
+    depends_on:
+      atlasnet:
+        condition: service_healthy
+    ports: ["127.0.0.1:5921:5921"]
+    command: ["0.0.0.0:5921", "atlasnet:5920"]

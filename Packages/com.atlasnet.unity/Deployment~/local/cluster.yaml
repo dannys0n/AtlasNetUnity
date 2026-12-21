@@ -1,0 +1,7 @@
+cluster:
+  controller:
+    heuristic: @HEURISTIC@
+    shards:
+      desired_count: @COUNT@
+  region_transfer:
+    hysteresis_distance: 1

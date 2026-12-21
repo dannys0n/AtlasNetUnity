@@ -1,0 +1,10 @@
+  web:
+    image: python:3.13-slim
+    command: ["python", "/serve-web.py"]
+    volumes:
+      - type: bind
+        source: '@WEB@'
+        target: /site
+        read_only: true
+      - ./serve-web.py:/serve-web.py:ro
+    ports: ["127.0.0.1:8094:8094"]
