@@ -29,7 +29,6 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
     private string address = "127.0.0.1";
 #if UNITY_WEBGL && !UNITY_EDITOR
     private string port = "5921";
-    private bool autoJoinBrowserPlayer;
 #else
     private string port = "5919";
 #endif
@@ -52,22 +51,22 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
         if (Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out Uri page) &&
             (page.Scheme == Uri.UriSchemeHttp || page.Scheme == Uri.UriSchemeHttps))
         {
-            address = page.GetLeftPart(UriPartial.Authority);
-            autoJoinBrowserPlayer = true;
+            if (manager.UseBrowserHostAddress && NetworkManager.TryBrowserEndpoint(Application.absoluteURL, out var host, out var browserPort, out _))
+            {
+                address = host;
+                port = browserPort.ToString();
+            }
             foreach (string option in page.Query.TrimStart('?').Split('&'))
             {
                 string[] pair = option.Split(new[] { '=' }, 2);
                 if (pair.Length != 2) continue;
                 if (pair[0] == "directJoinUrl") spectatorJoinUrl = Uri.UnescapeDataString(pair[1]);
                 if (pair[0] == "httpsJoinUrl") spectatorHttpsJoinUrl = Uri.UnescapeDataString(pair[1]);
-                if (pair[0] == "join" && pair[1] == "manual") autoJoinBrowserPlayer = false;
             }
             if (page.Scheme == "https")
             {
-                address += "/atlasnet";
                 if (string.IsNullOrWhiteSpace(spectatorHttpsJoinUrl))
                     spectatorHttpsJoinUrl = page.GetLeftPart(UriPartial.Path);
-                port = page.Port.ToString();
             }
         }
 #endif
@@ -75,9 +74,7 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
 
     private void Start()
     {
-#if UNITY_WEBGL && !UNITY_EDITOR
-        if (autoJoinBrowserPlayer) StartSession(false);
-#else
+#if !UNITY_WEBGL || UNITY_EDITOR
         string[] args = Environment.GetCommandLineArgs();
         int joinUrl = Array.IndexOf(args, "-atlasnet-join-url");
         if (joinUrl >= 0 && joinUrl + 1 < args.Length)
@@ -147,7 +144,12 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
         string host = address.Trim();
         bool loopback = host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
             (System.Net.IPAddress.TryParse(host, out var ip) && System.Net.IPAddress.IsLoopback(ip));
+#if UNITY_EDITOR
+        if (loopback) host = UnityEditor.SessionState.GetString("AtlasNet.Local.LanAddress", "");
+        url.Host = string.IsNullOrEmpty(host) ? LanAddress() : host;
+#else
         url.Host = loopback ? LanAddress() : host;
+#endif
 #endif
         return url.Uri.AbsoluteUri;
     }
@@ -186,6 +188,10 @@ public sealed class NativeSoccerLauncher : MonoBehaviour
                 if (string.IsNullOrWhiteSpace(address) || !int.TryParse(port, out int portNumber) ||
                     portNumber < 1 || portNumber > 65535)
                     throw new ArgumentException("Enter an AtlasNet ingress address and a valid port.");
+#if UNITY_WEBGL && !UNITY_EDITOR
+                // Manual joins use the address entered in the role menu.
+                manager.NetworkTransport.ClearWebSocketEndpoint();
+#endif
                 manager.ConfigureConnection(address.Trim(), portNumber);
                 if (spectate && (!overviewCamera || !remoteManagerPrefab))
                     throw new InvalidOperationException("This scene has no Remote Manager prefab or spectator camera.");

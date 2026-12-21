@@ -8,6 +8,13 @@ namespace AtlasNet.Samples.DeveloperReference
     {
         [SerializeField] NetworkManager manager;
 
+        // Configure in Awake, before NetworkManager.Start. The Inspector exposes the same settings.
+        public void ConfigureBrowserStartup()
+        {
+            manager.AutoConnectOnStartup = ClientStartup.BrowserOnly;
+            manager.UseBrowserHostAddress = true;
+        }
+
         public void StartLocal()
         {
             // Disable Start Automatically for manual setup.

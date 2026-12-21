@@ -862,6 +862,14 @@ PrefabInstance:
       value: 5919
       objectReference: {fileID: 0}
     - target: {fileID: 3833728367039662728, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: autoConnectOnStartup
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3833728367039662728, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
+      propertyPath: useBrowserHostAddress
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3833728367039662728, guid: ec866afd000b49edb9668bcae173cb89, type: 3}
       propertyPath: editorLoopback
       value: 0
       objectReference: {fileID: 0}

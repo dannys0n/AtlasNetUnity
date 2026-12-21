@@ -5,9 +5,10 @@ Two teams share one pitch and one ball. Each player sends movement input to the 
 ## Play
 
 1. Import Native Soccer into a URP project. Import TMP Essential Resources and choose **Both** for Active Input Handling in Player settings.
-2. Open **Scenes/NativeSoccer.unity**. Use this same scene and its prefab registry in the Linux Dedicated Server and client builds. This sample needs a running AtlasNet deployment. For offline play, use Starter Kit.
-3. Start the Linux shards with the Unity integration. For local Compose, stage the server as **NativeSoccer.x86_64** using the integration’s **compose/stage-runtime.sh**. All shards in a match need the same fresh shared file path in ATLASNET_SOCCER_MATCH_CLAIM so only one shard spawns the ball.
-4. Enter Play Mode and select **Join AtlasNet**. For local Compose use **127.0.0.1** and UDP port **5919**. Alternatively serve the Web build over HTTP on the gateway host. Browsers automatically join on WebSocket port **5921**. HTTPS deployments proxy WebSocket traffic through **/atlasnet**.
+2. Open **Scenes/NativeSoccer.unity**. In **Open Build Profiles**, set this scene first in the global scene list or override the scenes for each server and client profile. Use the same prefab registry in both builds. This sample needs a running AtlasNet deployment. For offline play, use Starter Kit.
+3. Open **Tools → AtlasNet → Development Deployment → Local**. Validate Docker with Linux containers and Compose 2.17+, select the matching AtlasNet Linux runtime folder or base image, and build the server. For browser testing also build the Web client and enable **Serve Web client**.
+4. Click **Start / Restart**, then **Connect Editor** or **Open browser**. For manual testing, enter Play Mode and select **Join AtlasNet** at **127.0.0.1** on UDP port **5919**. NetworkManager uses **Browser Only** and **Use Browser Host Address** to autojoin browser players. Add `?join=manual` for the role menu. Use **Status** after an editor reload and **Stop** when finished.
+5. For nearby devices on Windows, enable **Expose to LAN**, select the adapter and review the firewall warning before starting. Enable **Serve Web client** for the QR code. Click **Stop** to remove the LAN rules. Use **Cloud** for internet access.
 
 Move with WASD, arrow keys or the stick. Run into the ball to kick it toward the indicated goal. Press Space or tap Wave Button to wave. Open another client to watch movement and scoring replicate.
 

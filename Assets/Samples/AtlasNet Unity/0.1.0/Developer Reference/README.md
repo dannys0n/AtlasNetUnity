@@ -112,3 +112,9 @@ Use **SpawnExamples** on a separate prop for ownership transfer. Native connecti
 On native shards, call `DisconnectClient` where the connected actor is simulated. This revokes gameplay commands and sends a disconnect reason. Ingress controls the socket. Custom backend providers can opt into region visualization with `IShardDiagnostics`.
 
 **Experimental Physics** is off by default. Enable contact delegation only for tests with passive props and a positive ghost halo under **Advanced Shard Settings**. Competing pushes and stacks can diverge under latency.
+
+### Client startup
+
+NetworkManager defaults to **Manual**. Call `StartClient()` after login or role selection. **Browser Only** automatically connects hosted Web builds. **All Clients** also connects native clients. Editor Loopback takes precedence during ordinary Play Mode. **Connect Editor** uses the local cluster for one run without changing the prefab.
+
+Enable **Use Browser Host Address** for deployments serving the game and gateway together. HTTP uses the page host on port 5921 and HTTPS uses the page port with `/atlasnet`. Append `?join=manual` to skip automatic connection. For a separate gateway leave this option off and configure the transport. See `SessionExamples.ConfigureBrowserStartup`.
