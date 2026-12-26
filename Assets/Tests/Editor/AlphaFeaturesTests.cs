@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using AtlasNet;
+using Codec = AtlasNet.Native.UnityShardBinaryCodec;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
@@ -523,6 +524,95 @@ namespace AtlasNetDemo.Tests
                 StringAssert.Contains("\"id\":7", shapeJson);
                 StringAssert.Contains("\"min\":[-10.0,null,0.0]", shapeJson);
                 StringAssert.Contains("\"planes\":[{\"normal\":[1.0,0.0,0.0],\"offset\":5.0,\"exclusive\":true}]", shapeJson);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TicketIdentityFollowsNativeAdmissionAcrossHandoff(bool spectator)
+        {
+            // Loopback supplies the server role without an IPC socket. Exercise the real
+            // native spawn, extract and restore handlers with separate transfer journals.
+            var manager = CreateManager(out var root);
+            var prefab = new GameObject("Admission").AddComponent<NetworkObject>();
+            SetPrefabId(prefab, "alpha.test.admission");
+            var list = ScriptableObject.CreateInstance<NetworkPrefabsList>();
+            var settings = new SerializedObject(list);
+            var entries = settings.FindProperty("prefabs");
+            entries.arraySize = 1;
+            entries.GetArrayElementAtIndex(0).objectReferenceValue = prefab;
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            var config = new SerializedObject(manager);
+            var lists = config.FindProperty("networkPrefabsLists");
+            lists.arraySize = 1;
+            lists.GetArrayElementAtIndex(0).objectReferenceValue = list;
+            config.ApplyModifiedPropertiesWithoutUndo();
+            var pool = new TrackingPoolHandler(prefab);
+            manager.PrefabHandler.AddHandler(prefab, pool);
+            var session = new SessionId(42);
+            var entity = new AtlasNet.EntityId(123);
+            const string subject = "issuer:account_42";
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var type = typeof(NativeShardBackend);
+            var source = new NativeShardBackend(manager, prefab);
+            var target = new NativeShardBackend(manager, prefab);
+            var field = type.GetField("migration", flags);
+            var send = (UnityShardMigration)field.GetValue(source);
+            var receive = (UnityShardMigration)field.GetValue(target);
+            string transfer = System.Guid.NewGuid().ToString();
+            Codec.MigrationPacket Packet(byte op, byte[] data = null) =>
+                new Codec.MigrationPacket(1, op, entity.Value, transfer, data);
+            bool Join(string user) => (bool)type.GetMethod("SpawnPlayer", flags).Invoke(source, new object[] {
+                new Codec.SpawnPacket(1, session.Value, entity.Value, "test", 0, 0, 0,
+                    spectator ? NativeShardBackend.SpectatorAdmission : System.Array.Empty<byte>(), user) });
+            try
+            {
+                manager.ConnectionData = System.Text.Encoding.UTF8.GetBytes(subject);
+                manager.StartHost();
+                Assert.IsFalse(manager.TryGetUserId(manager.LocalSession, out _));
+                manager.playerPrefab = prefab;
+                manager.ConnectionApprovalCallback = (request, response) => response.Approved = false;
+                Assert.IsFalse(Join(subject));
+                Assert.IsFalse(manager.TryGetUserId(session, out _));
+                manager.ConnectionApprovalCallback = null;
+                Assert.IsTrue(Join(subject));
+                Assert.IsFalse(Join("different"));
+                Assert.IsTrue(manager.TryGetUserId(session, out var id));
+                Assert.AreEqual(subject, id);
+                Assert.IsTrue(manager.TryGet(entity, out var actor));
+                using (var publicState = new NetWriter())
+                {
+                    actor.WriteSnapshot(publicState, session);
+                    StringAssert.DoesNotContain(subject, System.Text.Encoding.UTF8.GetString(publicState.ToArray()));
+                }
+                Assert.IsTrue(send.Handle(Packet(Codec.MigPrepareExtract), out _));
+                Assert.IsTrue(send.Handle(Packet(Codec.MigAbortExtract), out _));
+                Assert.IsTrue(manager.TryGetUserId(session, out id));
+                Assert.AreEqual(subject, id);
+                transfer = System.Guid.NewGuid().ToString();
+                Assert.IsTrue(send.Handle(Packet(Codec.MigPrepareExtract), out var snapshot));
+                Assert.IsTrue(send.Handle(Packet(Codec.MigCommitExtract), out _));
+                Assert.IsFalse(manager.TryGetUserId(session, out _));
+                Assert.IsTrue(receive.Handle(Packet(Codec.MigPrepareRestore, snapshot), out _));
+                Assert.IsFalse(manager.TryGetUserId(session, out _));
+                Assert.IsTrue(receive.Handle(Packet(Codec.MigCommitRestore), out _));
+                Assert.IsTrue(manager.TryGetUserId(session, out id));
+                Assert.AreEqual(subject, id);
+                Assert.IsTrue(manager.TryGet(entity, out var restored));
+                restored.RevokeAdmission();
+                Assert.IsFalse(manager.TryGetUserId(session, out id));
+                Assert.AreEqual(string.Empty, id);
+                manager.RemoveReplica(entity);
+                Assert.IsTrue(Join(""));
+                Assert.IsFalse(manager.TryGetUserId(session, out _));
+            }
+            finally
+            {
+                manager.Stop();
+                while (pool.Pool.Count > 0) Object.DestroyImmediate(pool.Pool.Dequeue().gameObject);
+                Object.DestroyImmediate(prefab.gameObject);
+                Object.DestroyImmediate(root);
+                Object.DestroyImmediate(list);
             }
         }
 

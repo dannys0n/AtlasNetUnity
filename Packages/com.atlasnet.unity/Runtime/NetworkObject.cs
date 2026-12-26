@@ -35,15 +35,27 @@ namespace AtlasNet
         // Gameplay ownership of additional entities remains transferable.
         internal SessionId AdmissionSession { get; private set; }
         internal bool AdmissionRevoked { get; private set; }
-        internal void BindAdmission(SessionId session, bool revoked = false)
+        internal string AdmissionUserId { get; private set; } = string.Empty;
+        internal void BindAdmission(SessionId session, bool revoked = false, string ticketUserId = null)
         {
             if (session.Value == 0 || session != OwnerSession || AdmissionSession.Value != 0)
                 throw new InvalidOperationException("Admission requires a unique session matching the player.");
             AdmissionSession = session;
             AdmissionRevoked = revoked;
+            if (!revoked && !string.IsNullOrEmpty(ticketUserId))
+            {
+                AdmissionUserId = ticketUserId;
+                Manager.RegisterIdentity(this);
+            }
         }
 
-        internal void RevokeAdmission() => AdmissionRevoked = true;
+        internal void RevokeAdmission()
+        {
+            AdmissionRevoked = true;
+            if (AdmissionUserId.Length == 0) return;
+            Manager.ForgetIdentity(this);
+            AdmissionUserId = string.Empty;
+        }
 
         /// <summary>Worker currently responsible for authoritative simulation. Can change during handoff.</summary>
         public ulong SimulationShardId => SimulationWorker;
@@ -278,6 +290,7 @@ namespace AtlasNet
 
         internal void Shutdown()
         {
+            if (AdmissionUserId.Length != 0) RevokeAdmission();
             if (completedSpawn)
             {
                 completedSpawn = false;

@@ -395,7 +395,8 @@ public partial class NativeShardBackend : IWorldBackend, IShardDiagnostics, IWor
         var prefab = spectator ? observerPrefab : manager.PlayerPrefab;
         if (!prefab || id.Value == 0 || owner.Value == 0) return false;
         if (manager.TryGet(id, out var existing))
-            return !nativeGhosts.Contains(id) && existing.AdmissionSession == owner && !existing.AdmissionRevoked;
+            return !nativeGhosts.Contains(id) && existing.AdmissionSession == owner &&
+                !existing.AdmissionRevoked && existing.AdmissionUserId == request.TicketUserId;
         foreach (var player in manager.SpawnedObjects)
             if (!nativeGhosts.Contains(player.EntityId) && player.AdmissionSession == owner) return false;
         string ticketUser = string.IsNullOrEmpty(request.TicketUserId) ? null : request.TicketUserId;
@@ -405,7 +406,7 @@ public partial class NativeShardBackend : IWorldBackend, IShardDiagnostics, IWor
         var placement = new Vector3((float)request.X, (float)request.Z, (float)request.Y);
         var spawn = approval.Position ?? (spectator ? placement : PlayerSpawnPosition?.Invoke(owner) ?? placement);
         manager.CreateReplica(prefab, id, owner, spawn, approval.Rotation ?? Quaternion.identity, LocalWorkerId, 1,
-            null, false, actor => actor.BindAdmission(owner));
+            null, false, actor => actor.BindAdmission(owner, ticketUserId: ticketUser));
         awaitingFirstClientCommand.Add(id);
         if (!spectator) SessionJoined?.Invoke(owner);
         return true;
@@ -421,6 +422,8 @@ public partial class NativeShardBackend : IWorldBackend, IShardDiagnostics, IWor
         writer.WriteBytes(manager.CaptureMigrationState(entity));
         writer.Write(obj.AdmissionSession);
         writer.Write(obj.AdmissionRevoked);
+        // Private shard migration only. Leave unticketed snapshots byte-compatible.
+        if (obj.AdmissionUserId.Length != 0) writer.Write(obj.AdmissionUserId);
         return writer.ToArray();
     }
 
@@ -436,13 +439,15 @@ public partial class NativeShardBackend : IWorldBackend, IShardDiagnostics, IWor
         byte[] state = reader.ReadBytes();
         var admission = reader.HasRemaining ? reader.ReadSessionId() : default;
         bool revoked = reader.HasRemaining && reader.ReadBool();
-        if (reader.HasRemaining || !manager.TryGetRegisteredPrefab(key, out var prefab))
+        string userId = reader.HasRemaining ? reader.ReadString() : string.Empty;
+        if (reader.HasRemaining || (userId.Length != 0 && (admission.Value == 0 || revoked || userId.Length > 128)) ||
+            !manager.TryGetRegisteredPrefab(key, out var prefab))
             throw new InvalidOperationException("Invalid migrated prefab or state.");
         using var handoff = new NetReader(state);
         manager.CreateReplica(prefab, entity, owner, Vector3.zero, Quaternion.identity, LocalWorkerId, epoch,
             handoff, true, actor =>
             {
-                if (admission.Value != 0) actor.BindAdmission(admission, revoked);
+                if (admission.Value != 0) actor.BindAdmission(admission, revoked, userId);
             });
     }
 

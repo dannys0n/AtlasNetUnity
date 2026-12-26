@@ -1,11 +1,37 @@
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace AtlasNet
 {
     public sealed partial class NetworkManager
     {
+        // Index only verified connection actors, never arbitrary objects owned by a session.
+        private readonly Dictionary<SessionId, NetworkObject> authenticatedActors = new();
+
+        internal void RegisterIdentity(NetworkObject actor) =>
+            authenticatedActors.Add(actor.AdmissionSession, actor);
+
+        internal void ForgetIdentity(NetworkObject actor)
+        {
+            if (authenticatedActors.TryGetValue(actor.AdmissionSession, out var current) && current == actor)
+                authenticatedActors.Remove(actor.AdmissionSession);
+        }
+
+        /// <summary>Gets the verified ticket subject on the shard currently simulating the connection.
+        /// Returns false and an empty string for guests, clients, and unavailable or revoked sessions.</summary>
+        public bool TryGetUserId(SessionId session, out string userId)
+        {
+            userId = string.Empty;
+            if (!authenticatedActors.TryGetValue(session, out var actor) || !actor ||
+                actor.AdmissionRevoked || actor.AdmissionSession != session ||
+                !IsServer || !CanSimulate(actor)) return false;
+
+            userId = actor.AdmissionUserId;
+            return true;
+        }
+
         public readonly struct ConnectionApprovalRequest
         {
             public readonly SessionId ClientNetworkId;
