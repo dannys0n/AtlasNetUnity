@@ -19,6 +19,7 @@ See [Connect a client](../guides/connections.md) for Inspector settings, endpoin
 | `UseBrowserHostAddress` | Resolve the WebSocket endpoint from the hosting page on Web builds. Leave disabled for a separate gateway. |
 | `NetworkManager.TryBrowserEndpoint(url, out host, out port, out manual)` | Resolve the HTTP or HTTPS deployment endpoint and detect the `join=manual` query parameter. |
 | `ConnectionApprovalCallback` | Set `response.Approved` and optionally `Reason`, `Position` and `Rotation`. Use one handler. The legacy Boolean `ConnectionApproval` is an alternative. |
+| `TryGetUserId(SessionId session, out string userId)` | Resolve a verified [ticket identity](#authenticated-user-identity) on the shard simulating that connection. |
 | `OnConnectionRejected` | Server receives the rejected session ID and policy reason. |
 | `DisconnectReason` | Read in `OnClientDisconnectCallback`. A failed native handshake can have session ID zero. |
 | `EvaluateConnectionApproval(...)` | Synchronous backend providers call this before admitting a session. |
@@ -114,6 +115,22 @@ Manual serialization must have a matching read/write layout. The framework does 
 
 The default `Unity` admission handler accepts an empty player payload or the reserved spectator marker. For optional ticket checks, configure both UDP and WebSocket listeners with `admission: UnityTicket`. Deploy the updated module and Linux game server together. No extra Unity process runs.
 
-A trusted issuer must authenticate the user, issue 32 fresh random bytes and store a short-lived string in AtlasNet StateStore `unity-tickets`. Use the lowercase hexadecimal ticket as the key and `player:<id>` or `spectator:<id>` as the value. IDs allow 1–128 ASCII letters, digits or -_.:@. Send the raw bytes in ConnectionData over a protected connection. Never log tickets. Use a new ticket for every attempt, including retries after spawn failure. An identity provider and ticket issuer are outside this sample.
+A trusted issuer must authenticate the user, issue 32 fresh random bytes and store a short-lived string in AtlasNet StateStore `unity-tickets`. Use the lowercase hexadecimal ticket as the key and `player:<id>` or `spectator:<id>` as the value. IDs allow 1â€“128 ASCII letters, digits or -_.:@. Send the raw bytes in ConnectionData over a protected connection. Never log tickets. Use a new ticket for every attempt, including retries after spawn failure. An identity provider and ticket issuer are outside this sample.
 
 Ingress asynchronously reads and conditionally deletes the matching record before placement. The gameplay shard receives the role and TicketUserId, never the ticket. It runs ConnectionApprovalCallback synchronously before creating the actor. Keep I/O out of this callback. Pending is supported in Editor Loopback only. Ingress rejection precedes the Unity callback. V1 clients receive a transport error or timeout, while the shard exposes gameplay denial text via OnConnectionRejected.
+
+## Authenticated user identity
+
+During approval, read `request.TicketUserId`. After approval, resolve the ID from the connection actor's `OwnerSession` or a framework-supplied RPC sender. Never accept a session ID supplied as a gameplay argument as proof of identity.
+
+```csharp
+// On the server, starting in the connection actor's OnNetworkSpawn.
+if (!manager.TryGetUserId(actor.OwnerSession, out var userId))
+    return;
+
+// Use userId for a server-side account lookup.
+```
+
+The ID follows ticketed players and spectators in private shard handoff data. The source stops resolving it during extraction and resumes on rollback. The destination can resolve it on committed spawn, without another login or connection callback. Deploy the same server build to all shards before enabling ticketed transfers.
+
+The lookup returns `false` and an empty string on clients, in Editor Loopback, for guests, after revocation or removal, and on shards without the active connection actor. A ghost or a separately owned object on another shard does not carry the ID. Keep account IDs out of replicated variables and logs.

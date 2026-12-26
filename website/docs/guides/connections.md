@@ -58,4 +58,6 @@ Append `?join=manual` to skip automatic connection. Native Soccer uses this to e
 
 Check `manager.IsConnectedClient` before treating the player as connected. `IsRunning` alone can be true while the client is joining. If the connection succeeds but a player never appears, check [prefab registration](./prefabs-components.md#register-spawnable-prefabs) and the player spawn settings.
 
+For authenticated joins, configure [ticket admission](../reference/api.md#optional-ticket-admission) and see `Scripts/ConnectionManagement.cs` in Developer Reference. Use `TryGetUserId` on the server after admission and shard transfers.
+
 For additional examples, import [Developer Reference](../getting-started/samples.md#developer-reference) and open `Scripts/SessionExamples.cs`.

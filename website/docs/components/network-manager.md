@@ -49,6 +49,8 @@ Defaults below describe a newly added component. Prefabs and samples can overrid
 | Backend Override | None | Use the built-in backend unless a custom provider is assigned. |
 | Delegate Physics Contacts | Off | Experimental contact simulation for up to three props. Requires a positive halo on both shards. |
 
+For ticketed connections, use [TryGetUserId](../reference/api.md#authenticated-user-identity) on the shard simulating the player or spectator.
+
 See [NetworkManager methods](../reference/api.md#networkmanager) and [backend compatibility](../reference/backends.md).
 
 [View NetworkManager source](https://github.com/dannys0n/AtlasNetUnity/blob/main/Packages/com.atlasnet.unity/Runtime/NetworkManager.cs)
