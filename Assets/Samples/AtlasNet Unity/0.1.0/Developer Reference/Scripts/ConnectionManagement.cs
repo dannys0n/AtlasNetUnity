@@ -77,6 +77,14 @@ namespace AtlasNet.Samples.DeveloperReference
         Vector3 ChooseSpawn(SessionId session) =>
             new Vector3(session.Value % 2 == 0 ? -3f : 3f, 0f, 0f);
 
+        // Call on the shard simulating the connection. Resolve again after a handoff.
+        // Pass the actor's OwnerSession or the sender supplied by AtlasNet, never a client argument.
+        public bool TryGetAccountId(SessionId session, out string userId)
+        {
+            userId = string.Empty;
+            return manager && manager.TryGetUserId(session, out userId);
+        }
+
         void Connected(SessionId id) => Debug.Log($"Connected: {id}");
         void Disconnected(SessionId id) => Debug.Log($"Disconnected: {id}, {manager.DisconnectReason}");
         void Failed() => Debug.LogWarning(manager.LastTransportError);

@@ -11,7 +11,7 @@ Browse **Prefabs** directly or open **Scenes/DeveloperReference** and expand the
 | 05 Interest and worker handoff | NetworkInterestSource and authority-only state | HandoffState for transferring a cooldown between workers |
 | 06 Predicted character | CharacterController and PredictedCharacterController | Inspect the direct child assigned to Visual Root |
 | 07 Custom prediction | A custom motor with no NetworkTransform | PredictionExamples for [Replicate], [Reconcile], input and state serialization |
-| 08 Connection management | Approval, rejection reasons and spawn placement | ConnectionManagement |
+| 08 Connection management | Approval, verified identity, rejection reasons and spawn placement | ConnectionManagement |
 | 09 Advanced replication | Read/write permissions, custom INetworkSerializable structs, enums, three RPC delivery modes and paired snapshot serialization | AdvancedReplication |
 | 10 Spatial networking | Native client replica admission and cross-entity authority RPCs using NetworkObjectReference | ReplicaFiltering on the parent and SpatialNetworking on the child |
 | 11 Networking utilities | Local and estimated server clocks, peer capabilities, metrics, named messaging and global WorldState (Loopback and native shards) | NetworkingUtilities |
@@ -102,6 +102,8 @@ A trusted issuer must authenticate the user, issue 32 fresh random bytes and sto
 Ingress asynchronously reads and conditionally deletes the matching record before placement. The gameplay shard receives the role and TicketUserId, never the ticket. It runs ConnectionApprovalCallback synchronously before creating the actor. Keep I/O out of this callback. Pending is supported in Editor Loopback only. Ingress rejection precedes the Unity callback. V1 clients receive a transport error or timeout, while the shard exposes gameplay denial text via OnConnectionRejected.
 
 Enable Require Ticket on the deciding server and call JoinWithTicket on the client. Leave it disabled for Editor Loopback.
+
+Use `request.TicketUserId` during approval. From `OnNetworkSpawn` onward, see `ConnectionManagement.TryGetAccountId` for a server-side lookup. The verified ID follows the player or spectator through a handoff. Only the shard simulating the connection can resolve it. Clients, guests, frozen actors and revoked sessions return false. Keep account IDs out of replicated variables and logs.
 
 ## Ownership and handoffs
 
